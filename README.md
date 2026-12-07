@@ -32,7 +32,7 @@ utils/
   filters.py               # filter global dan fungsi apply()
   theme.py                 # palet warna dan gaya grafik
 processing/
-  process_data.py          # pembersihan data, sama dengan notebook
+  process_data.py          # data cleaning
   simulation.py            # simulasi realokasi best-fit decreasing (Tahap 6)
   stats.py                 # uji statistik dan regresi (Tahap 5)
   translations.py
@@ -50,11 +50,3 @@ requirements.txt, Procfile, render.yaml
 5. Jalankan `python app.py`, lalu buka `http://127.0.0.1:8050`.
 
 Saat start, aplikasi memuat data, menjalankan uji statistik, dan menyiapkan slot simulasi (sekitar 4 detik). Setiap perubahan skenario hanya menjalankan ulang alokasi, sekitar 0,1 detik.
-
-## Deploy ke Render
-
-1. Push repo ini ke GitHub, termasuk folder `data/`.
-2. Di Render, pilih New lalu Blueprint dan hubungkan repo. Render membaca `render.yaml` secara otomatis.
-3. Alternatifnya, pilih New lalu Web Service dengan build command `pip install -r requirements.txt` dan start command `gunicorn app:server --bind 0.0.0.0:$PORT --workers 1 --timeout 120`.
-
-Pemakaian memori sekitar 400 MB, jadi paket free (512 MB) cukup dengan satu worker. Paket free akan tidur setelah tidak diakses, sehingga akses pertama butuh waktu sekitar satu menit.
