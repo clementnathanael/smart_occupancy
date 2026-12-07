@@ -6,6 +6,7 @@ from scipy import stats
 from dash import html, dcc
 import dash_bootstrap_components as dbc
 
+from utils.filters import control_bar, field
 from utils.components import num, page_header, chart_card, chart_row, note, kpi_card, kpi_row, empty_fig, empty_state
 from utils.theme import BLUE, ORANGE, INK, GRID, style_fig
 
@@ -64,38 +65,32 @@ def _v9(robod):
     return fig
 
 
-ROOM_OPTIONS = [{"label": f"Room {i} ({ROOM_FUNCTION[f'Room {i}']})", "value": f"Room {i}"} for i in range(1, 6)]
+ROOM_OPTIONS = [{"label": f"Room {i}", "value": f"Room {i}"} for i in range(1, 6)]
 SCOPE_OPTIONS = [
-    {"label": "Jam kerja hari kerja (08.00 sampai 18.00)", "value": "work"},
+    {"label": "Jam kerja (08.00 sampai 18.00)", "value": "work"},
     {"label": "Semua jam", "value": "all"},
 ]
 
 
-def layout(data):
-    """Kerangka tab beserta kontrolnya. Isinya diisi callback body() sesuai pilihan filter."""
+def controls():
+    return control_bar([
+        field("Ruang (1 dan 2 lecture room, 3 dan 4 office, 5 library)", dcc.Dropdown(
+            id="r-room", options=ROOM_OPTIONS, value=[o["value"] for o in ROOM_OPTIONS],
+            multi=True, clearable=False, className="filter-dropdown"), 6, md=12),
+        field("Cakupan waktu", dcc.RadioItems(
+            id="r-scope", options=SCOPE_OPTIONS, value="work", inline=True, className="filter-check",
+            inputClassName="filter-check-input", labelClassName="filter-check-label"), 6, md=12),
+    ], "robod-filters")
+
+
+def layout(robod, rooms, scope):
     return html.Div([
         page_header(
             "ROBOD & Energi",
             "Bagaimana hubungan jumlah perangkat Wi-Fi dan kadar CO₂ dengan jumlah orang aktual, dan berapa energi yang digunakan saat ruang kosong?",
             eyebrow="Pertanyaan analisis 4",
         ),
-        html.Div(
-            dbc.Row([
-                dbc.Col(html.Div([
-                    html.Div("Ruang", className="filter-label"),
-                    dcc.Dropdown(id="r-room", options=ROOM_OPTIONS, value=[o["value"] for o in ROOM_OPTIONS],
-                                 multi=True, clearable=False),
-                ]), xs=12, lg=7),
-                dbc.Col(html.Div([
-                    html.Div("Cakupan waktu", className="filter-label"),
-                    dcc.RadioItems(id="r-scope", options=SCOPE_OPTIONS, value="work", inline=True,
-                                   className="filter-check", inputClassName="filter-check-input",
-                                   labelClassName="filter-check-label"),
-                ]), xs=12, lg=5),
-            ], className="g-3"),
-            className="filter-bar",
-        ),
-        html.Div(id="robod-body"),
+        body(robod, rooms, scope),
     ])
 
 

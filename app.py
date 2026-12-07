@@ -39,10 +39,9 @@ TABS = [
 
 # Halaman yang tidak bergantung pada filter dibangun sekali saat start.
 STATIC_PAGES = {
-    "robod": tab_robod.layout(DATA),
-    "scenario": tab_scenario.layout(DATA),
     "findings": tab_findings.layout({**DATA, "stats": STATS, "sim_base": SIM_BASE}),
 }
+CONTROL_BARS = {"unsw-filters": set(UNSW_TABS), "robod-filters": {"robod"}, "scenario-filters": {"scenario"}}
 
 header = html.Div(
     [
@@ -72,17 +71,23 @@ footer = html.Div(
     className="dashboard-footer",
 )
 
+# Header, tab, dan filter global menempel bersama di atas saat halaman di-scroll.
 app.layout = html.Div(
     [
-        header,
         html.Div(
             [
-                html.Div(tabs, className="tabs-bar"),
-                html.Div(filters.filter_bar(), id="filter-wrap"),
-                html.Div(id="tab-content", className="tab-page"),
+                header,
+                html.Div(
+                    [
+                        html.Div(tabs, className="tabs-bar"),
+                        html.Div([filters.filter_bar(), tab_robod.controls(), tab_scenario.controls()], id="filter-wrap"),
+                    ],
+                    className="sticky-inner",
+                ),
             ],
-            className="main-content",
+            className="sticky-top-area",
         ),
+        html.Div(html.Div(id="tab-content", className="tab-page"), className="main-content"),
         footer,
     ],
     className="app-container",
@@ -97,10 +102,22 @@ FILTER_INPUTS = [
 ]
 
 
-@app.callback(Output("tab-content", "children"), Input("main-tabs", "active_tab"), *FILTER_INPUTS)
-def render_tab(active_tab, years, sizes, days, ctype, weeks):
+@app.callback(
+    Output("tab-content", "children"),
+    Input("main-tabs", "active_tab"),
+    *FILTER_INPUTS,
+    Input("r-room", "value"),
+    Input("r-scope", "value"),
+    Input("s-scenario", "value"),
+    Input("s-buffer", "value"),
+)
+def render_tab(active_tab, years, sizes, days, ctype, weeks, rooms, scope, scenario, buffer_pct):
     if active_tab in STATIC_PAGES:
         return STATIC_PAGES[active_tab]
+    if active_tab == "robod":
+        return tab_robod.layout(DATA["robod"], rooms, scope)
+    if active_tab == "scenario":
+        return tab_scenario.layout(SIM_BASE, scenario, buffer_pct)
     build = UNSW_TABS.get(active_tab, tab_overview.layout)
     att = filters.apply(DATA["att"], years, sizes, days, ctype, weeks)
     if att.empty:
@@ -108,9 +125,12 @@ def render_tab(active_tab, years, sizes, days, ctype, weeks):
     return build({**DATA, "att": att})
 
 
-@app.callback(Output("filter-wrap", "style"), Input("main-tabs", "active_tab"))
-def toggle_filters(active_tab):
-    return {} if active_tab in UNSW_TABS else {"display": "none"}
+@app.callback(
+    [Output(bar_id, "style") for bar_id in CONTROL_BARS],
+    Input("main-tabs", "active_tab"),
+)
+def toggle_controls(active_tab):
+    return [{} if active_tab in tabs_ else {"display": "none"} for tabs_ in CONTROL_BARS.values()]
 
 
 @app.callback(
@@ -133,13 +153,8 @@ def filter_summary(years, sizes, days, ctype, weeks):
     total = len(DATA["att"])
     n = len(att)
     if n == total:
-        return f"Menampilkan seluruh {num(total, 0)} sesi."
-    return f"Menampilkan {num(n, 0)} dari {num(total, 0)} sesi ({num(n / total * 100, 0)}%)."
-
-
-@app.callback(Output("robod-body", "children"), Input("r-room", "value"), Input("r-scope", "value"))
-def render_robod(rooms, scope):
-    return tab_robod.body(DATA["robod"], rooms, scope)
+        return f"{num(total, 0)} sesi"
+    return f"{num(n, 0)} dari {num(total, 0)} sesi"
 
 
 @app.callback(Output("s-example-detail", "children"), Input("s-example", "value"), Input("s-example-data", "data"))
@@ -147,10 +162,6 @@ def render_example(choice, rows):
     return tab_scenario.example_detail(rows, choice)
 
 
-@app.callback(Output("scenario-body", "children"), Input("s-scenario", "value"), Input("s-buffer", "value"))
-def render_scenario(scenario, buffer_pct):
-    return tab_scenario.body(SIM_BASE, scenario, buffer_pct)
-
-
 if __name__ == "__main__":
     app.run(debug=True, port=8050)
+    

@@ -6,12 +6,13 @@ import dash_bootstrap_components as dbc
 
 from processing import simulation
 from processing.translations import ROOM_ORDER
+from utils.filters import control_bar, field
 from utils.components import num, page_header, chart_card, chart_row, note, kpi_card, kpi_row, simple_table
 from utils.theme import BLUE, ORANGE, INK2, style_fig
 
 SCENARIO_OPTIONS = [
-    {"label": "A. Berdasarkan enrollment maksimum", "value": "A"},
-    {"label": "B. Berdasarkan kehadiran puncak", "value": "B"},
+    {"label": "A. Enrollment maksimum", "value": "A"},
+    {"label": "B. Kehadiran puncak", "value": "B"},
 ]
 
 
@@ -19,7 +20,18 @@ def _fmt(x, d=0):
     return f"{x:,.{d}f}".replace(",", "#").replace(".", ",").replace("#", ".")
 
 
-def layout(data):
+def controls():
+    return control_bar([
+        field("Dasar kebutuhan kursi", dcc.RadioItems(
+            id="s-scenario", options=SCENARIO_OPTIONS, value="B", inline=True, className="filter-check",
+            inputClassName="filter-check-input", labelClassName="filter-check-label"), 6, md=12),
+        field("Cadangan kapasitas di atas kebutuhan (10% berarti 100 orang butuh ruang minimal 110 kursi)", dcc.Slider(
+            id="s-buffer", min=0, max=50, step=5, value=10,
+            marks={v: f"{v}%" for v in range(0, 55, 10)}), 6, md=12),
+    ], "scenario-filters")
+
+
+def layout(sim_base, scenario, buffer_pct):
     return html.Div([
         page_header(
             "Skenario Realokasi",
@@ -27,25 +39,7 @@ def layout(data):
             "tanpa bentrok jadwal dan tanpa melebihi kapasitas?",
             eyebrow="Pertanyaan analisis 3",
         ),
-        html.Div(
-            dbc.Row([
-                dbc.Col(html.Div([
-                    html.Div("Dasar kebutuhan kursi", className="filter-label"),
-                    dcc.RadioItems(id="s-scenario", options=SCENARIO_OPTIONS, value="B",
-                                   className="filter-check filter-check-stack",
-                                   inputClassName="filter-check-input", labelClassName="filter-check-label"),
-                ]), xs=12, lg=5),
-                dbc.Col(html.Div([
-                    html.Div("Cadangan kapasitas di atas kebutuhan", className="filter-label"),
-                    dcc.Slider(id="s-buffer", min=0, max=50, step=5, value=10,
-                               marks={v: f"{v}%" for v in range(0, 55, 10)}),
-                    html.Div("Contoh, cadangan 10% berarti kelas dengan kehadiran puncak 100 orang membutuhkan ruang minimal 110 kursi.",
-                             className="filter-hint"),
-                ]), xs=12, lg=7),
-            ], className="g-3"),
-            className="filter-bar",
-        ),
-        html.Div(id="scenario-body"),
+        body(sim_base, scenario, buffer_pct),
     ])
 
 
@@ -121,9 +115,17 @@ def _hours_fig(hours, rooms):
 def _util_fig(sessions):
     fig = go.Figure()
     for col, name, color in [("seat_util", "Aktual", "#9c9c9c"), ("new_util", "Skenario", BLUE)]:
+        vals = sessions[col].dropna()
         fig.add_trace(go.Box(
-            x=sessions[col], name=name, marker_color=color, line=dict(color=color), boxpoints=False,
-            hovertemplate=name + "<br>Utilisasi: %{x:.1f}%<extra></extra>",
+            x=vals, name=name, marker_color=color, line=dict(color=color), boxpoints=False, hoverinfo="skip",
+        ))
+        q1, m, q3 = vals.quantile([0.25, 0.5, 0.75])
+        tip = (f"<b>{name}</b><br>Median utilisasi {num(m, 1)}%<br>"
+               f"Separuh sesi terisi {num(q1, 0)}% sampai {num(q3, 0)}%<br>"
+               f"{num((vals < 30).mean() * 100, 0)}% sesi terisi kurang dari 30%")
+        fig.add_trace(go.Scatter(
+            x=[m], y=[name], mode="markers", marker=dict(size=60, color="rgba(0,0,0,0)"),
+            hovertemplate=tip + "<extra></extra>", showlegend=False,
         ))
     fig.add_vline(x=100, line_color="#dc3c3d", line_dash="dash", line_width=1)
     style_fig(fig, height=420, margin=dict(t=28))

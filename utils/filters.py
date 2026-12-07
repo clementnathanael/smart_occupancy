@@ -19,53 +19,42 @@ DEFAULTS = {
 }
 
 
-def _field(label, control, width):
-    return dbc.Col(html.Div([html.Div(label, className="filter-label"), control]), xs=12, md=6, lg=width)
+def field(label, control, width, md=6):
+    """Satu kolom filter: label di atas, kontrol dengan tinggi seragam di bawah.
+    width bisa angka (dari 12), "auto" (selebar isi), atau True (mengisi sisa ruang)."""
+    head = label if not isinstance(label, str) else html.Div(label, className="filter-label")
+    return dbc.Col(html.Div([head, html.Div(control, className="filter-control")]), xs=12, md=md, lg=width)
+
+
+def _checks(cid, options, value):
+    return dcc.Checklist(id=cid, options=options, value=value, inline=True, className="filter-check",
+                         inputClassName="filter-check-input", labelClassName="filter-check-label")
+
+
+def control_bar(children, bar_id):
+    return html.Div(dbc.Row(children, className="g-3"), id=bar_id, className="filter-bar filter-bar-global")
 
 
 def filter_bar():
-    return html.Div(
-        [
-            dbc.Row(
-                [
-                    _field("Tahun", dcc.Checklist(
-                        id="f-year", options=[{"label": " 2017", "value": 2017}, {"label": " 2018", "value": 2018}],
-                        value=DEFAULTS["years"], inline=True, className="filter-check",
-                        inputClassName="filter-check-input", labelClassName="filter-check-label",
-                    ), 2),
-                    _field("Ukuran ruang", dcc.Dropdown(
-                        id="f-size", options=[{"label": s, "value": s} for s in SIZE_ORDER],
-                        value=DEFAULTS["sizes"], multi=True, clearable=False, placeholder="Pilih ukuran ruang",
-                    ), 3),
-                    _field("Hari", dcc.Dropdown(
-                        id="f-day", options=[{"label": DAY_LABEL[d], "value": d} for d in DAY_ORDER],
-                        value=DEFAULTS["days"], multi=True, clearable=False, placeholder="Pilih hari",
-                    ), 3),
-                    _field("Jenis kelas", dcc.RadioItems(
-                        id="f-ctype", options=CLASS_OPTIONS, value=DEFAULTS["ctype"], inline=True,
-                        className="filter-check", inputClassName="filter-check-input",
-                        labelClassName="filter-check-label",
-                    ), 2),
-                    dbc.Col(html.Button("Reset filter", id="f-reset", n_clicks=0, className="filter-reset"),
-                            xs=12, md=6, lg=2, className="d-flex align-items-end"),
-                ],
-                className="g-3",
-            ),
-            html.Div(
-                [
-                    html.Div("Rentang minggu perkuliahan", className="filter-label"),
-                    dcc.RangeSlider(
-                        id="f-week", min=1, max=13, step=1, value=DEFAULTS["weeks"],
-                        marks={w: str(w) for w in range(1, 14)}, allowCross=False,
-                    ),
-                ],
-                className="filter-week",
-            ),
-            html.Div(id="f-summary", className="filter-summary"),
-        ],
-        id="unsw-filters",
-        className="filter-bar",
-    )
+    return control_bar([
+        field("Tahun", _checks("f-year", [{"label": str(y), "value": y} for y in DEFAULTS["years"]],
+                               DEFAULTS["years"]), "auto"),
+        field("Ukuran ruang", _checks("f-size", [{"label": s.split(" ")[0], "value": s} for s in SIZE_ORDER],
+                                      DEFAULTS["sizes"]), "auto"),
+        field("Hari", _checks("f-day", [{"label": DAY_LABEL[d][:3], "value": d} for d in DAY_ORDER],
+                              DEFAULTS["days"]), "auto"),
+        field("Jenis kelas", dcc.Dropdown(
+            id="f-ctype", options=CLASS_OPTIONS, value=DEFAULTS["ctype"], clearable=False,
+            searchable=False, className="filter-dropdown",
+        ), 2),
+        field("Minggu", dcc.RangeSlider(
+            id="f-week", min=1, max=13, step=1, value=DEFAULTS["weeks"],
+            marks={1: "1", 7: "7", 13: "13"}, allowCross=False,
+            tooltip={"placement": "bottom", "always_visible": False},
+        ), True),
+        field(html.Div(id="f-summary", className="filter-label filter-summary"),
+              html.Button("Reset", id="f-reset", n_clicks=0, className="filter-reset"), "auto"),
+    ], "unsw-filters")
 
 
 def apply(att, years, sizes, days, ctype, weeks):

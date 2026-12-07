@@ -343,3 +343,56 @@ body {
 .example-bar .progress-bar { background: var(--accent); }
 .table-scroll { max-height: 520px; overflow: auto; }
 .table-scroll .stat-table { font-size: 12.5px; }
+
+/* ===== AREA ATAS YANG MENEMPEL (header, tab, filter global) ===== */
+.sticky-top-area {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: rgba(245, 247, 250, 0.97);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 2px 8px rgba(31,42,68,0.06);
+}
+.sticky-top-area .app-header { padding-top: 12px; padding-bottom: 10px; }
+.sticky-top-area .header-title { font-size: 20px; }
+.sticky-inner { width: min(100%, 1500px); margin: 0 auto; padding: 0 28px; }
+.sticky-inner .tabs-bar { position: static; background: transparent; backdrop-filter: none; }
+.sticky-inner .tabs-bar .nav-link { min-height: 44px; padding: 10px 16px; }
+#filter-wrap { padding: 10px 0 10px; }
+.filter-bar-global { margin-bottom: 0; padding: 10px 16px 8px; }
+.filter-bar-global .filter-label { margin-bottom: 4px; font-size: 10.5px; }
+.filter-bar-global .filter-check { padding-top: 4px; gap: 4px 10px; font-size: 13px; }
+.filter-bar-global .filter-reset { height: 36px; }
+.filter-bar-global .filter-summary { margin-top: 4px; font-size: 12px; }
+.filter-bar-global .rc-slider { margin-top: 6px; }
+.filter-dropdown { font-size: 13px; }
+.filter-dropdown .Select-multi-value-wrapper, .filter-dropdown .Select-control { min-height: 36px; }
+.filter-dropdown .Select--multi .Select-value { margin-top: 4px; font-size: 12px; }
+.tab-page { padding-top: 20px; }
+@media (max-width: 991px) {
+    .sticky-top-area { position: static; }
+    .sticky-inner { padding: 0 20px; }
+}
+@media (max-width: 767px) {
+    .sticky-inner { padding: 0 14px; }
+}
+/* Baris kontrol: label sejajar di atas, kontrol setinggi 38px */
+.filter-bar-global { padding: 10px 16px 12px; }
+.filter-bar-global .filter-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 14px; }
+.filter-control { min-height: 38px; display: flex; align-items: center; }
+.filter-control > * { width: 100%; }
+.filter-control .filter-check { padding-top: 0; flex-wrap: nowrap; }
+.filter-control .rc-slider { margin: 0 10px 14px; }
+.filter-control .dash-slider, .filter-control .dash-range-slider { width: 100%; }
+.filter-bar-global .filter-summary {
+    margin: 0 0 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    text-transform: none;
+    color: var(--accent-dark);
+}
+.filter-bar-global .filter-reset { height: 38px; }
+#filter-wrap .filter-bar + .filter-bar { margin-top: 0; }
+.filter-bar-global .filter-reset { min-width: 110px; }
+.filter-bar-global .row > .col-lg-auto { padding-right: 18px; }

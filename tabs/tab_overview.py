@@ -66,7 +66,7 @@ def layout(data):
     header = page_header(
         "Gambaran Umum",
         "Pemanfaatan ruang perkuliahan belum tentu sebanding dengan kapasitas ruang yang dialokasikan. "
-        "Gunakan filter di atas untuk melihat kelompok ruang, hari, atau minggu tertentu.",
+        "Gunakan filter di atas untuk melihat kelompok tertentu.",
         eyebrow="Ringkasan",
     )
     if att.empty:
@@ -85,7 +85,6 @@ def layout(data):
             kpi_card("Sesi terisi kurang dari 30%", f"{num(low_share, 1)}%", "porsi dari seluruh sesi terpilih"),
             kpi_card("Median tingkat kehadiran", f"{num(attendance, 1)}%", "hadir dibagi enrollment"),
         ]),
-        _story(),
         chart_row(
             (chart_card(_trend(att), "Tren rata-rata tingkat kehadiran",
                         "Rata-rata kehadiran (% dari enrollment) per minggu perkuliahan."), 7),
