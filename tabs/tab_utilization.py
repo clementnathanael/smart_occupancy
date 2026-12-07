@@ -4,7 +4,7 @@ import plotly.graph_objects as go
 from dash import html
 
 from processing.translations import DAY_ORDER, DAY_LABEL, ROOM_ORDER
-from utils.components import page_header, chart_card, chart_row
+from utils.components import num, page_header, chart_card, chart_row, kpi_card, kpi_row, empty_fig, empty_state
 from utils.theme import BLUE, ORANGE, AQUA, RED, INK, INK2, SEQ_BLUE, style_fig
 
 SIZE_ORDER = ["Kecil (35-110)", "Sedang (231-246)", "Besar (369-497)"]
@@ -13,6 +13,8 @@ SIZE_ORDER = ["Kecil (35-110)", "Sedang (231-246)", "Besar (369-497)"]
 def _v1(att):
     """Median utilisasi per ruang, urut kapasitas, dengan garis median semua sesi."""
     room_order = [r for r in ROOM_ORDER if r in set(att["RoomName"].dropna())]
+    if not room_order:
+        return empty_fig()
     seats = att.groupby("RoomName")["NumSeats"].first().to_dict()
     med = att.groupby("RoomName")["seat_util"].median().reindex(room_order)
     overall = att["seat_util"].median()
@@ -38,7 +40,9 @@ def _v2(att):
     """Heatmap rata-rata utilisasi hari x jam; sel dengan n < 5 dikosongkan."""
     mean = att.pivot_table(index="hour", columns="day", values="seat_util", aggfunc="mean").reindex(columns=DAY_ORDER)
     n = att.pivot_table(index="hour", columns="day", values="seat_util", aggfunc="size").reindex(columns=DAY_ORDER)
-    masked = mean.where(n >= 5).dropna(how="all")
+    masked = mean.where(n >= 5).dropna(how="all").dropna(axis=1, how="all")
+    if masked.empty:
+        return empty_fig("Tidak ada slot dengan minimal 5 sesi untuk filter ini.")
     xlabels = [DAY_LABEL[d] for d in masked.columns]
     ylabels = masked.index.astype(str).tolist()
     zmax = float(np.nanmax(masked.values))
@@ -66,6 +70,8 @@ def _v4(att):
     fig = go.Figure()
     for i, (cat, color) in enumerate(zip(SIZE_ORDER, [BLUE, ORANGE, AQUA])):
         vals = att.loc[att["room_size"].astype(str) == cat, "seat_util"].dropna()
+        if vals.empty:
+            continue
         fig.add_trace(go.Box(
             y=vals, x=[cat] * len(vals), name=cat, marker_color=color, line=dict(color=color),
             fillcolor=color, opacity=0.82, width=0.5, boxpoints="outliers", whiskerwidth=0.5,
@@ -107,12 +113,25 @@ def _v5(att):
 
 def layout(data):
     att = data["att"].copy()
+    header = page_header(
+        "Utilisasi Ruang",
+        "Bagaimana tingkat utilisasi kursi dan perbedaannya berdasarkan kapasitas ruangan, hari, dan jam perkuliahan?",
+        eyebrow="Pertanyaan analisis 1",
+    )
+    if att.empty:
+        return html.Div([header, empty_state()])
+    sizes = att.groupby(att["room_size"].astype(str))["seat_util"].median()
+    big = sizes.get("Besar (369-497)")
+    small = sizes.get("Kecil (35-110)")
+    over = int((att["seat_util"] > 100).sum())
     return html.Div([
-        page_header(
-            "Utilisasi Ruang",
-            "Bagaimana tingkat utilisasi kursi dan perbedaannya berdasarkan kapasitas ruangan, hari, dan jam perkuliahan?",
-            eyebrow="Pertanyaan analisis 1",
-        ),
+        header,
+        kpi_row([
+            kpi_card("Median utilisasi kursi", f"{num(att['seat_util'].median(), 1)}%", f"{num(len(att), 0)} sesi"),
+            kpi_card("Median ruang kecil", f"{num(small, 1)}%" if small is not None and small == small else "-", "35 sampai 110 kursi"),
+            kpi_card("Median ruang besar", f"{num(big, 1)}%" if big is not None and big == big else "-", "369 sampai 497 kursi"),
+            kpi_card("Sesi melebihi kapasitas", f"{over}", "kehadiran di atas jumlah kursi"),
+        ]),
         chart_row(
             (chart_card(_v1(att), "Ruang besar paling jarang terisi",
                         "Median utilisasi kursi per ruang. Median dipakai karena distribusi utilisasi menceng ke kanan.",
