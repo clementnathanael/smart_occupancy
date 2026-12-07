@@ -6,6 +6,7 @@ from tabs.tab_overview import layout as overview_layout
 from tabs.tab_utilization import layout as utilization_layout
 from tabs.tab_attendance import layout as attendance_layout
 from tabs.tab_robod import layout as robod_layout
+from tabs.tab_optimization import layout as optimization_layout
 from utils.data_loader import load_all_data
 
 DATA = load_all_data()
@@ -24,6 +25,7 @@ TABS = [
     ("utilization", "Utilisasi Ruang", utilization_layout),
     ("attendance", "Kehadiran", attendance_layout),
     ("robod", "ROBOD & Energi", robod_layout),
+    ("optimization", "Redistribusi Ruang", optimization_layout),
 ]
 # Halaman dibangun sekali saat start; callback hanya memilih halaman yang aktif.
 PAGES = {tab_id: build(DATA) for tab_id, _, build in TABS}
