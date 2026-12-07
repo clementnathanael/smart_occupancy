@@ -1,0 +1,132 @@
+"""Tab Utilisasi Ruang (RQ1): V1, V2, V4, V5 mengikuti sel visualisasi notebook."""
+import numpy as np
+import plotly.graph_objects as go
+from dash import html
+
+from processing.translations import DAY_ORDER, DAY_LABEL, ROOM_ORDER
+from utils.components import page_header, chart_card, chart_row
+from utils.theme import BLUE, ORANGE, AQUA, RED, INK, INK2, SEQ_BLUE, style_fig
+
+SIZE_ORDER = ["Kecil (35-110)", "Sedang (231-246)", "Besar (369-497)"]
+
+
+def _v1(att):
+    """Median utilisasi per ruang, urut kapasitas, dengan garis median semua sesi."""
+    room_order = [r for r in ROOM_ORDER if r in set(att["RoomName"].dropna())]
+    seats = att.groupby("RoomName")["NumSeats"].first().to_dict()
+    med = att.groupby("RoomName")["seat_util"].median().reindex(room_order)
+    overall = att["seat_util"].median()
+    fig = go.Figure(go.Bar(
+        x=[f"{r}<br>{int(seats[r])} kursi" for r in room_order], y=med.values,
+        marker=dict(color=BLUE, line=dict(width=0)), width=0.6,
+        text=[f"{v:.0f}%" for v in med.values], textposition="outside",
+        textfont=dict(size=11, color=INK), cliponaxis=False,
+        hovertemplate="%{x}<br>Median utilisasi: %{y:.1f}%<extra></extra>",
+    ))
+    fig.add_hline(y=overall, line_color=INK2, line_dash="dash", line_width=1)
+    fig.add_annotation(x=0.99, xref="paper", y=overall + 1.5, yref="y",
+                       text=f"median semua sesi {overall:.1f}%", showarrow=False,
+                       xanchor="right", font=dict(size=11, color=INK2))
+    style_fig(fig, margin=dict(t=32, b=64))
+    fig.update_layout(showlegend=False)
+    fig.update_yaxes(title="Median utilisasi kursi (%)", range=[0, 75], dtick=15)
+    fig.update_xaxes(title="", tickangle=0)
+    return fig
+
+
+def _v2(att):
+    """Heatmap rata-rata utilisasi hari x jam; sel dengan n < 5 dikosongkan."""
+    mean = att.pivot_table(index="hour", columns="day", values="seat_util", aggfunc="mean").reindex(columns=DAY_ORDER)
+    n = att.pivot_table(index="hour", columns="day", values="seat_util", aggfunc="size").reindex(columns=DAY_ORDER)
+    masked = mean.where(n >= 5).dropna(how="all")
+    xlabels = [DAY_LABEL[d] for d in masked.columns]
+    ylabels = masked.index.astype(str).tolist()
+    zmax = float(np.nanmax(masked.values))
+    fig = go.Figure(go.Heatmap(
+        z=masked.values, x=xlabels, y=ylabels,
+        colorscale=[[i / (len(SEQ_BLUE) - 1), c] for i, c in enumerate(SEQ_BLUE)],
+        colorbar=dict(title="Rata-rata<br>utilisasi (%)", thickness=12, outlinewidth=0),
+        xgap=2, ygap=2, zmin=0, hoverongaps=False,
+        hovertemplate="%{x}<br>Jam mulai %{y}<br>%{z:.0f}%<extra></extra>",
+    ))
+    for yi, row in enumerate(masked.values):
+        for xi, value in enumerate(row):
+            if np.isfinite(value):
+                # Teks putih di sel gelap supaya tetap terbaca (seaborn melakukan ini otomatis).
+                fig.add_annotation(x=xlabels[xi], y=ylabels[yi], text=f"{value:.0f}", showarrow=False,
+                                   font=dict(size=11, color="white" if value > 0.55 * zmax else INK))
+    style_fig(fig, margin=dict(l=64, r=16, t=16, b=40))
+    fig.update_xaxes(title="", showgrid=False, showline=False, side="bottom")
+    fig.update_yaxes(title="Jam mulai", autorange="reversed", showgrid=False, showline=False, type="category")
+    return fig
+
+
+def _v4(att):
+    """Box plot utilisasi menurut ukuran ruang, dengan n per kelompok dan garis kapasitas 100%."""
+    fig = go.Figure()
+    for i, (cat, color) in enumerate(zip(SIZE_ORDER, [BLUE, ORANGE, AQUA])):
+        vals = att.loc[att["room_size"].astype(str) == cat, "seat_util"].dropna()
+        fig.add_trace(go.Box(
+            y=vals, x=[cat] * len(vals), name=cat, marker_color=color, line=dict(color=color),
+            fillcolor=color, opacity=0.82, width=0.5, boxpoints="outliers", whiskerwidth=0.5,
+            hovertemplate=f"{cat}<br>Utilisasi: %{{y:.1f}}%<extra></extra>",
+        ))
+        m = float(vals.median())
+        fig.add_shape(type="line", xref="x", yref="y", x0=i - 0.20, x1=i + 0.20, y0=m, y1=m,
+                      line=dict(color="white", width=2))
+        fig.add_annotation(x=cat, y=-9, yref="y", text=f"n = {len(vals)}", showarrow=False,
+                           font=dict(size=11, color=INK2))
+    fig.add_hline(y=100, line_color=RED, line_dash="dash", line_width=1)
+    fig.add_annotation(x=0.98, xref="paper", y=104, yref="y", text="kapasitas penuh", showarrow=False,
+                       xanchor="right", font=dict(size=11, color=RED))
+    style_fig(fig, margin=dict(t=32, b=48))
+    fig.update_layout(showlegend=False, boxmode="group")
+    fig.update_yaxes(title="Utilisasi kursi (%)", range=[-14, 122], dtick=20)
+    fig.update_xaxes(title="", categoryorder="array", categoryarray=SIZE_ORDER)
+    return fig
+
+
+def _v5(att):
+    """Histogram dengan bin tetap 5 poin persentase, garis median dan garis kapasitas 100%."""
+    median = att["seat_util"].median()
+    fig = go.Figure(go.Histogram(
+        x=att["seat_util"], xbins=dict(start=0, end=120, size=5),
+        marker=dict(color=BLUE, line=dict(color="white", width=1.5)),
+        hovertemplate="Rentang utilisasi: %{x}<br>Jumlah sesi: %{y}<extra></extra>",
+    ))
+    fig.add_vline(x=median, line_color=INK, line_width=1.2)
+    fig.add_annotation(x=median + 1.5, xref="x", y=0.92, yref="paper", text=f"median {median:.1f}%",
+                       showarrow=False, xanchor="left", font=dict(size=11, color=INK))
+    fig.add_vline(x=100, line_color=RED, line_dash="dash", line_width=1)
+    style_fig(fig, margin=dict(t=32))
+    fig.update_layout(bargap=0, showlegend=False)
+    fig.update_xaxes(title="Utilisasi kursi per sesi (%)", range=[0, 120], dtick=20)
+    fig.update_yaxes(title="Jumlah sesi")
+    return fig
+
+
+def layout(data):
+    att = data["att"].copy()
+    return html.Div([
+        page_header(
+            "Utilisasi Ruang",
+            "Bagaimana tingkat utilisasi kursi dan perbedaannya berdasarkan kapasitas ruangan, hari, dan jam perkuliahan?",
+            eyebrow="Pertanyaan analisis 1",
+        ),
+        chart_row(
+            (chart_card(_v1(att), "Ruang besar paling jarang terisi",
+                        "Median utilisasi kursi per ruang. Median dipakai karena distribusi utilisasi menceng ke kanan.",
+                        tag="V1"), 7),
+            (chart_card(_v2(att), "Slot 17.00 dan 18.00 paling padat, siang hari cenderung sepi",
+                        "Rata-rata utilisasi menurut hari dan jam mulai.",
+                        tag="V2", note="Sel dengan kurang dari 5 sesi dikosongkan agar tidak menyesatkan."), 5),
+        ),
+        chart_row(
+            (chart_card(_v4(att), "Semakin besar ruang, semakin rendah keterisiannya",
+                        "Sebaran utilisasi kursi menurut ukuran ruang; titik di luar kotak adalah outlier.",
+                        tag="V4"), 6),
+            (chart_card(_v5(att), "Sebagian besar sesi mengisi kurang dari separuh kursi",
+                        "Distribusi utilisasi kursi seluruh sesi, bin 5 poin persentase.",
+                        tag="V5"), 6),
+        ),
+    ])
