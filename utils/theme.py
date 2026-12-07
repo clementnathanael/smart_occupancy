@@ -2,6 +2,7 @@
 
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
 RED = "#dc3c3d"
+MUTED = "#c9ced6"
 INK, INK2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 SEQ_BLUE = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"]
 
@@ -20,7 +21,7 @@ def style_fig(fig, height=CHART_H, margin=None):
         font=dict(family=FONT, size=12, color=INK2),
         paper_bgcolor="white", plot_bgcolor="white",
         legend=dict(bgcolor="rgba(0,0,0,0)", borderwidth=0, font=dict(size=12, color=INK)),
-        hoverlabel=dict(font=dict(size=12, family=FONT), bgcolor="white", bordercolor="#d0d0d0"),
+        hoverlabel=dict(font=dict(size=12, family=FONT, color=INK), bgcolor="white", bordercolor="#b8c2d0", align="left"),
     )
     fig.update_xaxes(showline=True, linecolor=AXIS, linewidth=1, showgrid=False, zeroline=False,
                      tickfont=dict(color=INK2, size=11), title_font=dict(color=INK2, size=12),

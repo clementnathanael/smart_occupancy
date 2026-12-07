@@ -5,7 +5,7 @@ import plotly.graph_objects as go
 from scipy import stats
 from dash import html
 
-from utils.components import page_header, chart_card, chart_row
+from utils.components import num, page_header, chart_card, chart_row, kpi_card, kpi_row, empty_fig, empty_state
 from utils.theme import BLUE, ORANGE, INK, INK2, style_fig
 
 WEEK13_N = 37  # jumlah sesi minggu ke-13 2017 seperti tertulis di notebook
@@ -14,9 +14,13 @@ WEEK13_N = 37  # jumlah sesi minggu ke-13 2017 seperti tertulis di notebook
 def _v3(att):
     """Tren kehadiran mingguan per tahun + CI 95%; minggu ke-13 2017 ditampilkan terpisah."""
     trend = att.loc[~att["week13_flag"]].groupby(["year", "week"])["att_rate"].agg(["mean", "sem", "size"]).reset_index()
+    if trend.empty and not att["week13_flag"].any():
+        return empty_fig()
     fig = go.Figure()
     for year, color, band in [(2017, BLUE, "rgba(37,125,224,0.15)"), (2018, ORANGE, "rgba(244,114,48,0.15)")]:
         g = trend[trend["year"] == year].sort_values("week")
+        if g.empty:
+            continue
         ci = 1.96 * g["sem"].fillna(0)
         fig.add_trace(go.Scatter(x=g["week"], y=g["mean"] + ci, mode="lines", line=dict(width=0),
                                  showlegend=False, hoverinfo="skip"))
@@ -47,6 +51,8 @@ def _v3(att):
 
 def _v6(att):
     """Scatter enrollment vs kehadiran + median per kelompok 40 mahasiswa (tanpa regresi). Mengembalikan (fig, rho)."""
+    if len(att) < 3 or att["enrollment"].nunique() < 2:
+        return empty_fig(), float("nan")
     rho, _ = stats.spearmanr(att["enrollment"], att["att_rate"])
     fig = go.Figure(go.Scatter(
         x=att["enrollment"], y=att["att_rate"], mode="markers", name="Sesi kuliah",
@@ -71,9 +77,11 @@ def _v7(att):
     """Median kehadiran per fakultas (n >= 30), urut naik menurut median."""
     fac = att.groupby("faculty_s")["att_rate"].agg(["median", "size"])
     fac = fac[fac["size"] >= 30].sort_values("median")
+    if fac.empty:
+        return empty_fig("Tidak ada fakultas dengan minimal 30 sesi untuk filter ini.")
     fig = go.Figure(go.Bar(
         y=fac.index.tolist(), x=fac["median"], orientation="h", marker=dict(color=BLUE), width=0.6,
-        text=[f"{v:.0f}%  (n = {int(n)})" for v, n in zip(fac["median"], fac["size"])],
+        text=[f"{num(v, 0)}%  (n = {int(n)})" for v, n in zip(fac["median"], fac["size"])],
         textposition="outside", textfont=dict(size=11, color=INK), cliponaxis=False,
         customdata=np.column_stack([fac["size"].values]),
         hovertemplate="%{y}<br>Median kehadiran: %{x:.1f}%<br>Jumlah sesi: %{customdata[0]}<extra></extra>",
@@ -85,20 +93,43 @@ def _v7(att):
     return fig
 
 
+def _early_late(att):
+    """Rata-rata kehadiran dua minggu pertama dan dua minggu terakhir yang ada di data terpilih."""
+    d = att.loc[~att["week13_flag"]]
+    weeks = sorted(d["week"].unique())
+    if len(weeks) < 4:
+        return None, None
+    early = d.loc[d["week"].isin(weeks[:2]), "att_rate"].mean()
+    late = d.loc[d["week"].isin(weeks[-2:]), "att_rate"].mean()
+    return early, late
+
+
 def layout(data):
     att = data["att"].copy()
+    header = page_header(
+        "Kehadiran",
+        "Bagaimana tren tingkat kehadiran sepanjang semester dan karakteristik kelas apa yang berkaitan dengan perubahan kehadiran?",
+        eyebrow="Pertanyaan analisis 2",
+    )
+    if att.empty:
+        return html.Div([header, empty_state()])
     f6, rho = _v6(att)
+    early, late = _early_late(att)
+    lec = att.groupby("lecture")["att_rate"].median()
     return html.Div([
-        page_header(
-            "Kehadiran",
-            "Bagaimana tren tingkat kehadiran sepanjang semester dan karakteristik kelas apa yang berkaitan dengan perubahan kehadiran?",
-            eyebrow="Pertanyaan analisis 2",
-        ),
+        header,
+        kpi_row([
+            kpi_card("Median tingkat kehadiran", f"{num(att['att_rate'].median(), 1)}%", f"{num(len(att), 0)} sesi"),
+            kpi_card("Awal vs akhir periode", f"{num(early, 0)}% ke {num(late, 0)}%" if early is not None else "-",
+                     "rata-rata 2 minggu pertama dan terakhir"),
+            kpi_card("Spearman enrollment dan kehadiran", f"{num(rho, 2)}" if rho == rho else "-",
+                     "negatif berarti kelas besar lebih jarang dihadiri"),
+        ]),
         chart_row(
-            (chart_card(_v3(att), "Kehadiran turun sekitar 15 poin persen sepanjang semester",
+            (chart_card(_v3(att), "Kehadiran cenderung turun sepanjang semester",
                         "Rata-rata kehadiran per minggu dengan pita selang kepercayaan 95%.",
                         tag="V3", note="Minggu ke-13 tahun 2017 ditampilkan terpisah karena hanya berisi sedikit sesi."), 7),
-            (chart_card(f6, f"Kelas besar memiliki kehadiran lebih rendah (Spearman ρ = {rho:.2f})",
+            (chart_card(f6, "Kelas besar memiliki kehadiran lebih rendah",
                         "Hubungan enrollment dengan tingkat kehadiran per sesi.", tag="V6"), 5),
         ),
         chart_row(

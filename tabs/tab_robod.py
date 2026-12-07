@@ -3,17 +3,21 @@ import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from scipy import stats
-from dash import html
+from dash import html, dcc
+import dash_bootstrap_components as dbc
 
-from utils.components import page_header, chart_card, chart_row, note
+from utils.filters import control_bar, field
+from utils.components import num, page_header, chart_card, chart_row, note, kpi_card, kpi_row, empty_fig, empty_state
 from utils.theme import BLUE, ORANGE, INK, GRID, style_fig
 
 ROOM_FUNCTION = {"Room 1": "Lecture room", "Room 2": "Lecture room", "Room 3": "Office", "Room 4": "Office", "Room 5": "Library"}
 
 
-def _v8(robod):
-    """Dua scatter berdampingan (Wi-Fi dan CO2 vs jumlah orang), jam kerja hari kerja, jitter ±0,3."""
-    wh = robod[robod["working_hours"]].copy()
+def _v8(wh):
+    """Dua scatter berdampingan (Wi-Fi dan CO2 vs jumlah orang), dengan jitter ±0,3."""
+    wh = wh.dropna(subset=["indoor_co2"]).copy()
+    if len(wh) < 3:
+        return empty_fig()
     rng = np.random.default_rng(42)
     y = wh["occupant_count"].to_numpy(dtype=float) + rng.uniform(-0.3, 0.3, len(wh))
     rho_wifi = stats.spearmanr(wh["wifi_connected_devices"], wh["occupant_count"], nan_policy="omit")[0]
@@ -42,8 +46,10 @@ def _v8(robod):
 
 def _v9(robod):
     """Rata-rata daya ruang saat kosong vs terisi, urut Room 1-5 dengan fungsi ruang."""
+    if robod.empty:
+        return empty_fig()
     pw = robod.groupby(["room", "occupied"])["room_power_kw"].mean().unstack()
-    pw = pw.reindex([f"Room {i}" for i in range(1, 6)])
+    pw = pw.reindex([r for r in [f"Room {i}" for i in range(1, 6)] if r in pw.index])
     labels = [f"{room}<br>{ROOM_FUNCTION[room]}" for room in pw.index]
     fig = go.Figure()
     for occupied, name, color in [(False, "Kosong", ORANGE), (True, "Terisi", BLUE)]:
@@ -59,21 +65,61 @@ def _v9(robod):
     return fig
 
 
-def layout(data):
-    robod = data["robod"].copy()
+ROOM_OPTIONS = [{"label": f"Room {i}", "value": f"Room {i}"} for i in range(1, 6)]
+SCOPE_OPTIONS = [
+    {"label": "Jam kerja (08.00 sampai 18.00)", "value": "work"},
+    {"label": "Semua jam", "value": "all"},
+]
+
+
+def controls():
+    return control_bar([
+        field("Ruang (1 dan 2 lecture room, 3 dan 4 office, 5 library)", dcc.Dropdown(
+            id="r-room", options=ROOM_OPTIONS, value=[o["value"] for o in ROOM_OPTIONS],
+            multi=True, clearable=False, className="filter-dropdown"), 6, md=12),
+        field("Cakupan waktu", dcc.RadioItems(
+            id="r-scope", options=SCOPE_OPTIONS, value="work", inline=True, className="filter-check",
+            inputClassName="filter-check-input", labelClassName="filter-check-label"), 6, md=12),
+    ], "robod-filters")
+
+
+def layout(robod, rooms, scope):
     return html.Div([
         page_header(
             "ROBOD & Energi",
             "Bagaimana hubungan jumlah perangkat Wi-Fi dan kadar CO₂ dengan jumlah orang aktual, dan berapa energi yang digunakan saat ruang kosong?",
             eyebrow="Pertanyaan analisis 4",
         ),
+        body(robod, rooms, scope),
+    ])
+
+
+def body(robod, rooms, scope):
+    sel = robod[robod["room"].isin(rooms or [])]
+    if sel.empty:
+        return empty_state("Pilih minimal satu ruang.")
+    scoped = sel[sel["working_hours"]] if scope == "work" else sel
+    valid = scoped.dropna(subset=["indoor_co2"])
+    rho_wifi = stats.spearmanr(valid["wifi_connected_devices"], valid["occupant_count"])[0] if len(valid) > 2 else float("nan")
+    rho_co2 = stats.spearmanr(valid["indoor_co2"], valid["occupant_count"])[0] if len(valid) > 2 else float("nan")
+    empty_share = scoped.loc[~scoped["occupied"], "room_energy_kwh"].sum() / scoped["room_energy_kwh"].sum() * 100
+    empty_time = (~scoped["occupied"]).mean() * 100
+    scope_text = "jam kerja hari kerja" if scope == "work" else "semua jam"
+    return html.Div([
+        kpi_row([
+            kpi_card("Korelasi dengan jumlah orang", f"Wi-Fi {num(rho_wifi, 2)}, CO₂ {num(rho_co2, 2)}",
+                     f"Spearman, ruang terpilih, {scope_text}"),
+            kpi_card("Porsi waktu ruang kosong", f"{num(empty_time, 1)}%", f"interval 5 menit, {scope_text}"),
+            kpi_card("Porsi energi saat kosong", f"{num(empty_share, 1)}%", "lighting, plug load, ceiling fan"),
+        ]),
         chart_row(
-            (chart_card(_v8(robod), "Wi-Fi dan CO₂ sama-sama naik bersama jumlah orang",
-                        "Data jam kerja hari kerja, dengan sedikit jitter agar titik bertumpuk terlihat.",
+            (chart_card(_v8(scoped), "Wi-Fi lebih erat dengan jumlah orang dibanding CO₂",
+                        f"Data {scope_text}, dengan sedikit jitter agar titik bertumpuk terlihat.",
                         tag="V8"), 7),
-            (chart_card(_v9(robod), "Ruang tetap memakai listrik saat kosong",
-                        "Rata-rata daya listrik tingkat ruang saat kosong dan terisi.",
+            (chart_card(_v9(scoped), "Ruang tetap memakai listrik saat kosong",
+                        f"Rata-rata daya listrik tingkat ruang saat kosong dan terisi, {scope_text}.",
                         tag="V9"), 5),
         ),
-        note("Daya dihitung dari lighting, plug load, dan ceiling fan. Energi HVAC tidak dijumlahkan karena Room 4 dan Room 5 berbagi sistem AHU."),
+        note("Daya dihitung dari lighting, plug load, dan ceiling fan. Energi HVAC tidak dijumlahkan karena Room 4 dan Room 5 berbagi sistem AHU. "
+             "ROBOD direkam pada masa hybrid learning 2021, sehingga okupansinya belum tentu mewakili kondisi normal."),
     ])
