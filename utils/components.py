@@ -14,7 +14,6 @@ def num(x, d=1):
 def page_header(title, subtitle, eyebrow=None):
     return html.Div(
         [
-            html.Div(eyebrow, className="page-eyebrow") if eyebrow else None,
             html.H2(title, className="page-title"),
             html.P(subtitle, className="page-subtitle"),
         ],
@@ -34,9 +33,8 @@ def kpi_card(label, value, sub=None):
 
 
 def kpi_row(cards):
-    """Baris KPI. cards berisi hasil kpi_card; lebar kolom dibagi rata."""
-    width = max(12 // max(len(cards), 1), 3)
-    return dbc.Row([dbc.Col(c, xs=6, lg=width) for c in cards], className="g-3 mb-3")
+    """Satu strip KPI dengan garis pemisah tipis, bukan kartu terpisah."""
+    return html.Div(cards, className="kpi-strip")
 
 
 def graph(fig):
@@ -49,7 +47,6 @@ def chart_card(fig, title, subtitle=None, tag=None, note=None):
     """Kartu grafik: label (V1..V9), judul temuan, subjudul penjelasan, grafik, catatan opsional."""
     head = html.Div(
         [
-            html.Span(tag, className="chart-tag") if tag else None,
             html.H3(title, className="chart-card-title"),
             html.P(subtitle, className="chart-card-subtitle") if subtitle else None,
         ],

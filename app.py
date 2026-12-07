@@ -126,11 +126,13 @@ def render_tab(active_tab, years, sizes, days, ctype, weeks, rooms, scope, scena
 
 
 @app.callback(
-    [Output(bar_id, "style") for bar_id in CONTROL_BARS],
+    [Output(bar_id, "style") for bar_id in CONTROL_BARS] + [Output("filter-wrap", "style")],
     Input("main-tabs", "active_tab"),
 )
 def toggle_controls(active_tab):
-    return [{} if active_tab in tabs_ else {"display": "none"} for tabs_ in CONTROL_BARS.values()]
+    shown = [active_tab in tabs_ for tabs_ in CONTROL_BARS.values()]
+    hide = {"display": "none"}
+    return [{} if s else hide for s in shown] + [{} if any(shown) else hide]
 
 
 @app.callback(

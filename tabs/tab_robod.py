@@ -107,8 +107,8 @@ def body(robod, rooms, scope):
     scope_text = "jam kerja hari kerja" if scope == "work" else "semua jam"
     return html.Div([
         kpi_row([
-            kpi_card("Spearman Wi-Fi dan jumlah orang", f"{num(rho_wifi, 2)}", f"gabungan ruang terpilih, {scope_text}"),
-            kpi_card("Spearman CO₂ dan jumlah orang", f"{num(rho_co2, 2)}", "CO₂ dipengaruhi ventilasi dan volume ruang"),
+            kpi_card("Korelasi dengan jumlah orang", f"Wi-Fi {num(rho_wifi, 2)}, CO₂ {num(rho_co2, 2)}",
+                     f"Spearman, ruang terpilih, {scope_text}"),
             kpi_card("Porsi waktu ruang kosong", f"{num(empty_time, 1)}%", f"interval 5 menit, {scope_text}"),
             kpi_card("Porsi energi saat kosong", f"{num(empty_share, 1)}%", "lighting, plug load, ceiling fan"),
         ]),

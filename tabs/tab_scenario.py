@@ -149,14 +149,7 @@ def body(sim_base, scenario, buffer_pct):
             kpi_card("Median utilisasi kursi", f"{num(r['median_util_sebelum'], 1)}% ke {num(r['median_util_sesudah'], 1)}%",
                      "sebelum dan sesudah realokasi"),
             kpi_card("Kelas dipindah", f"{r['dipindah']} dari {r['kelas_mingguan']}",
-                     f"{r['tidak_teralokasi']} kelas perlu penanganan manual"),
-        ]),
-        kpi_row([
-            kpi_card("Bentrok jadwal setelah realokasi", f"{r['bentrok_sesudah']}", "dicek per tahun, hari, jam, dan minggu"),
-            kpi_card("Sesi melebihi kapasitas", f"{r['melebihi_kapasitas_sebelum']} ke {r['melebihi_kapasitas_sesudah']}",
-                     "kehadiran aktual di atas jumlah kursi"),
-            kpi_card("Sesi pindah ke ruang lebih kecil", _fmt(r["sesi_turun_ruang"]), "ruang besar dilepas"),
-            kpi_card("Sesi pindah ke ruang lebih besar", _fmt(r["sesi_naik_ruang"]), "karena ruang kecil sudah terisi"),
+                     f"{r['bentrok_sesudah']} bentrok jadwal, {r['tidak_teralokasi']} kelas perlu penanganan manual"),
         ]),
         chart_row(
             (chart_card(_hours_fig(r["hours_by_room"], rooms), "Beban jam pindah dari ruang besar ke ruang kecil dan sedang",

@@ -5,7 +5,7 @@ from dash import html
 from processing.translations import ROOM_ORDER
 from utils.components import (num, page_header, kpi_card, kpi_row, chart_card, chart_row, note,
                               empty_fig, empty_state, story_card)
-from utils.theme import BLUE, ORANGE, INK, style_fig
+from utils.theme import MUTED, BLUE, ORANGE, INK, style_fig
 
 
 def _trend(att):
@@ -37,7 +37,7 @@ def _rooms(att):
     med = att.groupby("RoomName")["seat_util"].median().reindex(order)
     fig = go.Figure(go.Bar(
         y=[f"{r} ({int(seats[r])} kursi)" for r in order], x=med.values, orientation="h",
-        marker=dict(color=BLUE), width=0.6,
+        marker=dict(color=[BLUE if seats[r] >= 369 else MUTED for r in order]), width=0.6,
         text=[f"{v:.0f}%" for v in med.values], textposition="outside",
         textfont=dict(size=11, color=INK), cliponaxis=False,
         hovertemplate="%{y}<br>Median utilisasi: %{x:.1f}%<extra></extra>",
@@ -81,7 +81,6 @@ def layout(data):
         header,
         kpi_row([
             kpi_card("Median utilisasi kursi", f"{num(median_util, 1)}%", f"dari {num(len(att), 0)} sesi"),
-            kpi_card("Utilisasi berbobot kapasitas", f"{num(weighted_util, 1)}%", "total hadir dibagi total kursi"),
             kpi_card("Sesi terisi kurang dari 30%", f"{num(low_share, 1)}%", "porsi dari seluruh sesi terpilih"),
             kpi_card("Median tingkat kehadiran", f"{num(attendance, 1)}%", "hadir dibagi enrollment"),
         ]),
@@ -89,7 +88,6 @@ def layout(data):
             (chart_card(_trend(att), "Tren rata-rata tingkat kehadiran",
                         "Rata-rata kehadiran (% dari enrollment) per minggu perkuliahan."), 7),
             (chart_card(_rooms(att), "Median utilisasi kursi per ruang",
-                        "Diurutkan dari ruang berkapasitas terkecil ke terbesar."), 5),
+                        "Biru menandai tiga ruang besar (369 kursi ke atas)."), 5),
         ),
-        note("Ringkasan dihitung dari data yang telah dibersihkan mengikuti langkah pada notebook."),
     ])

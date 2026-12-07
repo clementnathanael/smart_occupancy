@@ -5,7 +5,7 @@ from dash import html
 
 from processing.translations import DAY_ORDER, DAY_LABEL, ROOM_ORDER
 from utils.components import num, page_header, chart_card, chart_row, kpi_card, kpi_row, empty_fig, empty_state
-from utils.theme import BLUE, ORANGE, AQUA, RED, INK, INK2, SEQ_BLUE, style_fig
+from utils.theme import MUTED, BLUE, ORANGE, AQUA, RED, INK, INK2, SEQ_BLUE, style_fig
 
 SIZE_ORDER = ["Kecil (35-110)", "Sedang (231-246)", "Besar (369-497)"]
 
@@ -20,7 +20,7 @@ def _v1(att):
     overall = att["seat_util"].median()
     fig = go.Figure(go.Bar(
         x=[f"{r}<br>{int(seats[r])} kursi" for r in room_order], y=med.values,
-        marker=dict(color=BLUE, line=dict(width=0)), width=0.6,
+        marker=dict(color=[BLUE if seats[r] >= 369 else MUTED for r in room_order], line=dict(width=0)), width=0.6,
         text=[f"{v:.0f}%" for v in med.values], textposition="outside",
         textfont=dict(size=11, color=INK), cliponaxis=False,
         hovertemplate="%{x}<br>Median utilisasi: %{y:.1f}%<extra></extra>",
@@ -68,7 +68,7 @@ def _v2(att):
 def _v4(att):
     """Box plot utilisasi menurut ukuran ruang, dengan n per kelompok dan garis kapasitas 100%."""
     fig = go.Figure()
-    for i, (cat, color) in enumerate(zip(SIZE_ORDER, [BLUE, ORANGE, AQUA])):
+    for i, (cat, color) in enumerate(zip(SIZE_ORDER, [MUTED, MUTED, BLUE])):
         vals = att.loc[att["room_size"].astype(str) == cat, "seat_util"].dropna()
         if vals.empty:
             continue
@@ -147,8 +147,9 @@ def layout(data):
         header,
         kpi_row([
             kpi_card("Median utilisasi kursi", f"{num(att['seat_util'].median(), 1)}%", f"{num(len(att), 0)} sesi"),
-            kpi_card("Median ruang kecil", f"{num(small, 1)}%" if small is not None and small == small else "-", "35 sampai 110 kursi"),
-            kpi_card("Median ruang besar", f"{num(big, 1)}%" if big is not None and big == big else "-", "369 sampai 497 kursi"),
+            kpi_card("Median ruang kecil vs besar",
+                     f"{num(small, 0) if small == small and small is not None else '-'}% vs {num(big, 0) if big == big and big is not None else '-'}%",
+                     "35 sampai 110 kursi dan 369 sampai 497 kursi"),
             kpi_card("Sesi melebihi kapasitas", f"{over}", "kehadiran di atas jumlah kursi"),
         ]),
         chart_row(

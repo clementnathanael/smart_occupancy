@@ -2,6 +2,7 @@
 
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
 RED = "#dc3c3d"
+MUTED = "#c9ced6"
 INK, INK2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 SEQ_BLUE = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"]
 
