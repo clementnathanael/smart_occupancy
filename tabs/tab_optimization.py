@@ -34,33 +34,74 @@ def _prepare(att):
     return d.loc[valid].copy()
 
 
+def _conflicts(a, b):
+    return a[0] < b[1] and b[0] < a[1]
+
+
 def optimize(att, mode="enrollment", buffer_pct=10):
+    """Local-improvement algorithm: retain every original room and move only if feasible.
+
+    Never creates a new timetable conflict. Existing conflicts and overcapacity
+    in the source are *reported*, not silently "corrected" or deleted.
+    """
     d = _prepare(att)
     if mode == "enrollment":
         d["required"] = d["enrollment"].apply(math.ceil).astype(int)
     else:
         d["required"] = (d["attendance"] * (1 + buffer_pct / 100)).apply(math.ceil).astype(int)
     d["required"] = d["required"].clip(lower=1)
-    rooms = (d.groupby("RoomName", as_index=False)["NumSeats"].first()
-             .sort_values(["NumSeats", "RoomName"]))
-    candidates = [(r.RoomName, int(r.NumSeats)) for r in rooms.itertuples(index=False)]
-    occupied = defaultdict(list)
-    allocations = {}
-    ordered = d.sort_values(["date", "required", "start_min"], ascending=[True, False, True])
+
+    room_caps = d.groupby("RoomName")["NumSeats"].first().astype(int).to_dict()
+    candidates = sorted(room_caps.items(), key=lambda x: (x[1], x[0]))
+
+    # Every session starts in its ORIGINAL room. No sessions disappear.
+    d["new_room"] = d["RoomName"].copy()
+    d["new_capacity"] = d["NumSeats"].astype(int)
+    d["baseline_overcapacity"] = d["required"] > d["NumSeats"]
+    occupied = defaultdict(dict)
+    for idx, row in d.iterrows():
+        key = (row["date"].date(), row["RoomName"])
+        occupied[key][idx] = (row["start_min"], row["end_min"])
+
+    # Flag pre-existing timetable collisions (rather than claiming to fix them).
+    conflict_rows = set()
+    for slots in occupied.values():
+        ordered = sorted(slots.items(), key=lambda x: x[1][0])
+        for i, (idx, interval) in enumerate(ordered):
+            for other_idx, other_interval in ordered[i + 1:]:
+                if other_interval[0] >= interval[1]:
+                    break
+                if _conflicts(interval, other_interval):
+                    conflict_rows.update((idx, other_idx))
+    d["baseline_conflict"] = d.index.isin(conflict_rows)
+
+    # Prioritize potential capacity savings; swaps/repacking are not attempted.
+    d["potential"] = (d["NumSeats"] - d["required"]).clip(lower=0) * d["duration_h"]
+    ordered = d.sort_values(["potential", "date", "start_min"], ascending=[False, True, True])
     for idx, row in ordered.iterrows():
+        original = row["RoomName"]
+        current_cap = int(row["NumSeats"])
+        interval = (row["start_min"], row["end_min"])
         day = row["date"].date()
-        for room, capacity in candidates:
-            if capacity < row["required"]:
+
+        # Don't operate on already-conflicting sessions or insufficient baseline capacity.
+        if row["baseline_conflict"] or row["baseline_overcapacity"]:
+            continue
+        for room, cap in candidates:
+            if cap >= current_cap:
+                break  # Only genuine capacity-reducing moves
+            if cap < int(row["required"]):
                 continue
-            conflict = any(row["start_min"] < end and start < row["end_min"]
-                           for start, end in occupied[(day, room)])
-            if not conflict:
-                allocations[idx] = (room, capacity)
-                occupied[(day, room)].append((row["start_min"], row["end_min"]))
-                break
-    d["new_room"] = d.index.map(lambda i: allocations.get(i, (None, None))[0])
-    d["new_capacity"] = d.index.map(lambda i: allocations.get(i, (None, None))[1])
-    d["moved"] = d["new_room"].notna() & (d["new_room"] != d["RoomName"])
+            dest = occupied[(day, room)]
+            if any(_conflicts(interval, other) for other in dest.values()):
+                continue
+            occupied[(day, original)].pop(idx)
+            dest[idx] = interval
+            d.at[idx, "new_room"] = room
+            d.at[idx, "new_capacity"] = cap
+            break
+
+    d["moved"] = d["new_room"] != d["RoomName"]
     d["seat_hours_delta"] = (d["NumSeats"] - d["new_capacity"]) * d["duration_h"]
     return d
 
@@ -74,16 +115,17 @@ def _percentage(x):
 
 
 def _stats(d):
-    allocated = d.dropna(subset=["new_room"])
-    if allocated.empty:
+    if d.empty:
         return None
-    people_h = (allocated["attendance"] * allocated["duration_h"]).sum()
-    old = (allocated["NumSeats"] * allocated["duration_h"]).sum()
-    new = (allocated["new_capacity"] * allocated["duration_h"]).sum()
-    return dict(total=len(d), allocated=len(allocated), unallocated=len(d)-len(allocated),
-                moved=int(allocated["moved"].sum()), old_util=100*people_h/old if old else 0,
+    people_h = (d["attendance"] * d["duration_h"]).sum()
+    old = (d["NumSeats"] * d["duration_h"]).sum()
+    new = (d["new_capacity"] * d["duration_h"]).sum()
+    return dict(total=len(d), allocated=len(d), unallocated=0,
+                moved=int(d["moved"].sum()), old_util=100*people_h/old if old else 0,
                 new_util=100*people_h/new if new else 0, saved=old-new,
-                old_empty=old-people_h, new_empty=new-people_h)
+                old_empty=old-people_h, new_empty=new-people_h,
+                baseline_conflicts=int(d["baseline_conflict"].sum()),
+                baseline_overcapacity=int(d["baseline_overcapacity"].sum()))
 
 
 def _explain(title, description):
@@ -170,7 +212,7 @@ def _update_results(mode, buffer_pct, room_filter):
     table = html.Div([
         html.H5("Rekomendasi pemindahan kelas"),
         html.P("Contoh 20 perpindahan terbesar menurut pengurangan kapasitas terjadwal. "
-               "Perpindahan yang memperbesar kapasitas juga mungkin terjadi karena kendala jadwal.",
+               "Algoritma hanya memindahkan kelas ke ruang berkapasitas lebih kecil.",
                className="text-muted small"),
         dbc.Table([html.Thead(html.Tr([html.Th(t) for t in
            ["Tanggal", "Jam", "Ruang awal", "Ruang baru", "Terdaftar", "Hadir", "Kursi awal → baru"]])),
@@ -189,7 +231,7 @@ def _update_results(mode, buffer_pct, room_filter):
         dbc.Alert(mode_desc, color="info" if mode == "enrollment" else "warning"),
         dbc.Row([
             dbc.Col(kpi_card("Kelas mendapat ruangan", f"{_num(s['allocated'])} / {_num(s['total'])}"), xs=6, lg=3),
-            dbc.Col(kpi_card("Kelas belum mendapat ruangan", _num(s["unallocated"])), xs=6, lg=3),
+            dbc.Col(kpi_card("Kelas tetap di ruangan awal", _num(s["total"] - s["moved"])), xs=6, lg=3),
             dbc.Col(kpi_card("Kelas direkomendasikan pindah", _num(s["moved"])), xs=6, lg=3),
             dbc.Col(kpi_card("Pengurangan kapasitas terjadwal (kursi-jam)", _num(s["saved"])), xs=6, lg=3),
         ], className="g-3 mb-3"),
@@ -197,18 +239,22 @@ def _update_results(mode, buffer_pct, room_filter):
             dbc.Col(html.Div([
                 html.H5("Apakah keterisian kursi membaik?"),
                 dcc.Graph(figure=graph, config={"displayModeBar":False}),
-                note("Persentase dihitung pada himpunan sesi yang berhasil dialokasikan, "
-                     "baik sebelum maupun sesudah. Ini mencegah perbandingan kelompok yang berbeda."),
+                note("Perbandingan mencakup seluruh sesi valid; kelas tanpa alternatif pemindahan "
+                     "tetap berada di ruangan awal."),
             ], className="border rounded p-3 h-100"), lg=6),
             dbc.Col(html.Div([
                 html.H5("Apa arti pengurangan kapasitas?"),
-                html.P(f"Pada sesi yang berhasil dialokasikan, kapasitas terjadwal berubah sebesar "
+                html.P(f"Pada seluruh sesi yang dianalisis, kapasitas terjadwal berkurang sebesar "
                        f"{_num(s['saved'])} kursi-jam. Ini adalah perubahan jumlah kursi yang "
                        "dialokasikan dikalikan durasi kelas, bukan kursi fisik yang dihapus."),
                 html.P(f"Kursi-jam tidak terpakai: {_num(s['old_empty'])} sebelum → "
                        f"{_num(s['new_empty'])} sesudah simulasi."),
-                html.P(f"{_num(s['unallocated'])} kelas masih belum mendapat alokasi; "
-                       "hasil ini belum menjadi rancangan jadwal final."),
+                html.P(f"Sebanyak {_num(s['total'] - s['moved'])} sesi tetap di ruangan asal; "
+                       "pemindahan hanya dilakukan jika kapasitas cukup dan tidak menambah bentrok."),
+                html.P(f"Pemeriksaan kondisi awal: {_num(s['baseline_overcapacity'])} sesi "
+                       f"membutuhkan kursi melebihi kapasitas awal dan "
+                       f"{_num(s['baseline_conflicts'])} sesi terlibat bentrok jadwal awal. "
+                       "Kasus ini tetap ditandai, bukan dianggap terselesaikan."),
                 dbc.Alert("Belum bisa disimpulkan berapa listrik, biaya, atau gedung yang dihemat.",
                           color="light"),
             ], className="border rounded p-3 h-100"), lg=6),
@@ -216,7 +262,7 @@ def _update_results(mode, buffer_pct, room_filter):
         html.Div([html.H5("Lihat contoh perpindahan secara langsung"),
                   _sample_comparison(d)], className="border rounded p-3 mb-3"),
         html.Div(table, className="border rounded p-3 mb-3"),
-        dbc.Alert("Keterbatasan: heuristik best-fit, hanya 9 ruangan; kebutuhan fasilitas khusus, "
+        dbc.Alert("Keterbatasan: heuristik pemindahan lokal, hanya 9 ruangan; kebutuhan fasilitas khusus, "
                   "aksesibilitas dan preferensi lokasi belum dimodelkan. "
                   "Filter ruang asal TIDAK menjalankan ulang penjadwalan sebagian ruangan.", color="secondary"),
     ])
@@ -229,7 +275,7 @@ def layout(data):
     room_options += [{"label": x, "value": x} for x in sorted(_DATA["RoomName"].dropna().unique())]
     return html.Div([
         page_header("Simulasi Redistribusi Ruang (H3)",
-                    "Ubah asumsi, lihat kelas yang berpindah, dan bandingkan pemanfaatan kursi sebelum–sesudah.",
+                    "Semua kelas tetap memiliki ruangan; hanya pindahkan kelas jika ruang lebih kecil tersedia tanpa bentrok baru.",
                     eyebrow="Dukungan Pengambilan Keputusan"),
         dbc.Row([
             dbc.Col([html.Label("Dasar kebutuhan kursi", className="fw-semibold"),
@@ -248,6 +294,7 @@ def layout(data):
                                   value="all", clearable=False)], lg=3),
         ], className="g-3 border rounded p-3 mb-3"),
         dcc.Loading(html.Div(id="h3-results"), type="circle"),
-        note("Simulasi ini menggunakan data historis UNSW. Hasilnya bukan bukti bahwa "
+        note("Simulasi ini menggunakan data historis UNSW. Konflik jadwal/kebutuhan kapasitas yang "
+             "sudah ada dalam data awal tidak otomatis diperbaiki. Hasilnya bukan bukti bahwa "
              "universitas tidak membutuhkan pembangunan gedung baru."),
     ])
