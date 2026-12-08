@@ -8,6 +8,24 @@ from utils import filters
 from utils.components import empty_state, num
 from utils.data_loader import load_all_data
 
+import plotly.graph_objects as go
+import plotly.io as pio
+
+pio.templates["smart"] = go.layout.Template(
+    layout=dict(
+        font=dict(family="DM Sans, sans-serif", color="#16213a", size=12),
+        colorway=["#257de0", "#f97316", "#14b8a6", "#8b5cf6", "#f59e0b", "#ec4899"],
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        xaxis=dict(gridcolor="#edf1f7", linecolor="#d5deec", zeroline=False, ticks="outside", tickcolor="#d5deec"),
+        yaxis=dict(gridcolor="#edf1f7", linecolor="#d5deec", zeroline=False),
+        hoverlabel=dict(bgcolor="white", bordercolor="#d5deec", font=dict(family="DM Sans, sans-serif", size=13, color="#16213a")),
+        legend=dict(bgcolor="rgba(255,255,255,0)", font=dict(size=12)),
+        title=dict(font=dict(size=15)),
+    )
+)
+pio.templates.default = "plotly_white+smart"
+
 DATA = load_all_data()
 SIM_ATT, SLOTS = simulation.prepare(DATA["att"])
 ROOMS = DATA["att"].groupby("RoomName")["NumSeats"].first().sort_values()
@@ -45,10 +63,16 @@ CONTROL_BARS = {"unsw-filters": set(UNSW_TABS), "robod-filters": {"robod"}, "sce
 
 header = html.Div(
     [
-        html.H1("Smart Occupancy & Space Management", className="header-title"),
-        html.P(
-            "Analisis utilisasi ruang perkuliahan, kehadiran, simulasi realokasi, dan data sensor ROBOD",
-            className="header-subtitle",
+        html.Div("📊", className="header-logo"),
+        html.Div(
+            [
+                html.H1("Smart Occupancy & Space Management", className="header-title"),
+                html.P(
+                    "Analisis utilisasi ruang perkuliahan, kehadiran, simulasi realokasi, dan data sensor ROBOD",
+                    className="header-subtitle",
+                ),
+            ],
+            className="header-text",
         ),
     ],
     className="app-header",
