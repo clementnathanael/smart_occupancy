@@ -1,14 +1,13 @@
 """Tab Skenario Realokasi (RQ3, Tahap 6): simulasi redistribusi kelas yang bisa diatur pengguna."""
 import plotly.graph_objects as go
 from dash import html, dcc
-import pandas as pd
 import dash_bootstrap_components as dbc
 
 from processing import simulation
 from processing.translations import ROOM_ORDER
-from utils.filters import control_bar, field
-from utils.components import num, page_header, chart_card, chart_row, note, kpi_card, kpi_row, simple_table
-from utils.theme import BLUE, ORANGE, INK2, style_fig
+from utils.filters import control_bar, field, single_toggle
+from utils.components import num, chart_card, chart_row, note, kpi_card, kpi_row, simple_table
+from utils.theme import BLUE, MUTED, RED, LEGEND_TOP, style_fig
 
 SCENARIO_OPTIONS = [
     {"label": "A. Enrollment maksimum", "value": "A"},
@@ -22,25 +21,15 @@ def _fmt(x, d=0):
 
 def controls():
     return control_bar([
-        field("Dasar kebutuhan kursi", dcc.RadioItems(
-            id="s-scenario", options=SCENARIO_OPTIONS, value="B", inline=True, className="filter-check",
-            inputClassName="filter-check-input", labelClassName="filter-check-label"), 6, md=12),
-        field("Cadangan kapasitas di atas kebutuhan (10% berarti 100 orang butuh ruang minimal 110 kursi)", dcc.Slider(
+        field("Dasar kebutuhan kursi", single_toggle("s-scenario", SCENARIO_OPTIONS, "B")),
+        field("Cadangan kapasitas (10% berarti 100 orang butuh ruang minimal 110 kursi)", dcc.Slider(
             id="s-buffer", min=0, max=50, step=5, value=10,
-            marks={v: f"{v}%" for v in range(0, 55, 10)}), 6, md=12),
+            marks={v: f"{v}%" for v in range(0, 55, 10)}), grow=True),
     ], "scenario-filters")
 
 
 def layout(sim_base, scenario, buffer_pct):
-    return html.Div([
-        page_header(
-            "Skenario Realokasi",
-            "Seberapa besar kapasitas yang dapat dibebaskan jika setiap kelas dipindah ke ruang terkecil yang muat, "
-            "tanpa bentrok jadwal dan tanpa melebihi kapasitas?",
-            eyebrow="Pertanyaan analisis 3",
-        ),
-        body(sim_base, scenario, buffer_pct),
-    ])
+    return body(sim_base, scenario, buffer_pct)
 
 
 DAY_ID = {"mon": "Senin", "tue": "Selasa", "wed": "Rabu", "thu": "Kamis", "fri": "Jumat"}
@@ -62,15 +51,25 @@ def _moves(sessions):
     return g.sort_values("freed", ascending=False).reset_index(drop=True)
 
 
+def _util_cell(before, after):
+    """Teks utilisasi plus batang kecil: abu-abu sebelum, biru sesudah, skala 0 sampai 100%."""
+    return html.Div([
+        html.Span(f"{num(before, 0)}% ke {num(after, 0)}%"),
+        html.Div([html.Div(style={"width": f"{min(before, 100):.0f}%"}, className="util-before"),
+                  html.Div(style={"width": f"{min(after, 100):.0f}%"}, className="util-after")],
+                 className="util-bars"),
+    ], className="util-cell")
+
+
 def _moves_table(moves):
     rows = [
         [f"{r.year} {DAY_ID[r.day]} {r.start_time[:5]} sampai {r.end_time[:5]}", r.school,
          f"{r.RoomName} ({r.seats}) ke {r.final_room} ({r.new_seats})", num(r.enrollment, 0), num(r.peak, 0),
-         f"{num(r.util, 0)}% ke {num(r.new_util, 0)}%", num(r.freed, 0)]
+         _util_cell(r.util, r.new_util), num(r.freed, 0)]
         for r in moves.head(15).itertuples()
     ]
     return simple_table(["Kelas mingguan", "School", "Ruang awal ke baru (kursi)", "Enrollment", "Hadir puncak",
-                         "Utilisasi rata-rata", "Kursi × jam dilepas"], rows)
+                         "Utilisasi rata-rata", "Kursi × jam dilepas"], rows, numeric=(3, 4, 6))
 
 
 def example_detail(rows, choice):
@@ -78,17 +77,17 @@ def example_detail(rows, choice):
     if x is None:
         return html.Div("Pilih salah satu kelas.", className="filter-hint")
 
-    def side(title, room, seats, util):
+    def side(title, room, seats, util, cls):
         return dbc.Col(html.Div([
             html.Div(title, className="filter-label"),
             html.Div(f"{room}, {seats} kursi", className="example-room"),
-            dbc.Progress(value=min(util, 100), className="example-bar"),
+            dbc.Progress(value=min(util, 100), className=f"example-bar {cls}"),
             html.Div(f"Utilisasi rata-rata {num(util, 1)}%", className="kpi-sub"),
         ], className="example-side"), xs=12, md=6)
 
     return html.Div([
-        dbc.Row([side("Sebelum", x["RoomName"], x["seats"], x["util"]),
-                 side("Sesudah", x["final_room"], x["new_seats"], x["new_util"])], className="g-3"),
+        dbc.Row([side("Sebelum", x["RoomName"], x["seats"], x["util"], "before"),
+                 side("Sesudah", x["final_room"], x["new_seats"], x["new_util"], "after")], className="g-3"),
         html.P(f"{x['school']}. Enrollment {num(x['enrollment'], 0)} mahasiswa, kehadiran puncak {num(x['peak'], 0)} orang "
                f"dari {x['sessions']} sesi tercatat. Perpindahan ini melepas {num(x['freed'], 0)} kursi × jam.",
                className="filter-hint mt-2"),
@@ -99,22 +98,22 @@ def _hours_fig(hours, rooms):
     order = [r for r in ROOM_ORDER if r in hours.index]
     labels = [f"{r} ({int(rooms[r])} kursi)" for r in order]
     fig = go.Figure()
-    for col, name, color in [("sebelum", "Aktual", "#9c9c9c"), ("sesudah", "Skenario", BLUE)]:
+    for col, name, color in [("sebelum", "Aktual", MUTED), ("sesudah", "Skenario", BLUE)]:
         fig.add_trace(go.Bar(
             y=labels, x=hours.loc[order, col], name=name, orientation="h", marker=dict(color=color),
             hovertemplate="%{y}<br>" + name + ": %{x:.1f} jam<extra></extra>",
         ))
-    style_fig(fig, height=420, margin=dict(l=10, t=44))
+    style_fig(fig, height=400, margin=dict(l=10, t=40))
     fig.update_layout(barmode="group", bargap=0.25, bargroupgap=0.05,
-                      legend=dict(orientation="h", x=0, xanchor="left", y=1.02, yanchor="bottom"))
-    fig.update_xaxes(title="Total jam pemakaian dalam periode data", rangemode="tozero")
+                      legend=LEGEND_TOP)
+    fig.update_xaxes(title="Total jam pemakaian", rangemode="tozero")
     fig.update_yaxes(autorange="reversed", showgrid=False, automargin=True)
     return fig
 
 
 def _util_fig(sessions):
     fig = go.Figure()
-    for col, name, color in [("seat_util", "Aktual", "#9c9c9c"), ("new_util", "Skenario", BLUE)]:
+    for col, name, color in [("seat_util", "Aktual", MUTED), ("new_util", "Skenario", BLUE)]:
         vals = sessions[col].dropna()
         fig.add_trace(go.Box(
             x=vals, name=name, marker_color=color, line=dict(color=color), boxpoints=False, hoverinfo="skip",
@@ -127,10 +126,12 @@ def _util_fig(sessions):
             x=[m], y=[name], mode="markers", marker=dict(size=60, color="rgba(0,0,0,0)"),
             hovertemplate=tip + "<extra></extra>", showlegend=False,
         ))
-    fig.add_vline(x=100, line_color="#dc3c3d", line_dash="dash", line_width=1)
-    style_fig(fig, height=420, margin=dict(t=28))
+    fig.add_vline(x=100, line_color=RED, line_dash="dash", line_width=1)
+    fig.add_annotation(x=99, xref="x", y=1, yref="paper", yanchor="top", text="kapasitas penuh",
+                       showarrow=False, xanchor="right", font=dict(size=11, color=RED))
+    style_fig(fig, height=400, margin=dict(l=64, t=40))
     fig.update_layout(showlegend=False)
-    fig.update_xaxes(title="Utilisasi kursi per sesi (%)", range=[0, 125], showgrid=True)
+    fig.update_xaxes(title="Utilisasi kursi per sesi", ticksuffix="%", dtick=25, range=[0, 125], showgrid=True)
     fig.update_yaxes(showgrid=False, autorange="reversed")
     return fig
 
@@ -178,19 +179,22 @@ def _moves_section(sessions):
         for k, v in rec.items():
             if hasattr(v, "item"):
                 rec[k] = v.item()
-    return dbc.Row([
-        dbc.Col(html.Div([
-            html.H3("Contoh perpindahan kelas", className="chart-card-title"),
-            html.P("Pilih satu kelas mingguan untuk membandingkan ruang dan utilisasinya sebelum dan sesudah realokasi.",
-                   className="chart-card-subtitle mb-2"),
-            dcc.Dropdown(id="s-example", options=[r["label"] for r in store], value=store[0]["label"], clearable=False),
-            dcc.Store(id="s-example-data", data=store),
-            html.Div(id="s-example-detail", className="mt-3"),
-        ], className="chart-card"), xs=12, lg=5),
-        dbc.Col(html.Div([
+    return html.Div([
+        html.Div([
+            html.Div([
+                html.H3("Contoh perpindahan kelas", className="chart-card-title"),
+                html.P("Pilih satu kelas mingguan untuk membandingkan ruang dan utilisasinya sebelum dan sesudah realokasi.",
+                       className="chart-card-subtitle mb-2"),
+                dcc.Dropdown(id="s-example", options=[r["label"] for r in store], value=store[0]["label"],
+                             clearable=False, className="filter-dropdown"),
+                dcc.Store(id="s-example-data", data=store),
+            ]),
+            html.Div(id="s-example-detail"),
+        ], className="chart-card example-card mb-3"),
+        html.Div([
             html.H3("15 perpindahan dengan kursi × jam terbesar", className="chart-card-title"),
             html.P(f"Dari {len(moves)} kelas mingguan yang dipindah. Setiap kelas tetap di satu ruang untuk seluruh minggunya.",
                    className="chart-card-subtitle mb-2"),
             html.Div(_moves_table(moves), className="table-scroll"),
-        ], className="chart-card"), xs=12, lg=7),
-    ], className="g-3 mb-3")
+        ], className="chart-card mb-3"),
+    ])

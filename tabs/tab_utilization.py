@@ -4,8 +4,8 @@ import plotly.graph_objects as go
 from dash import html
 
 from processing.translations import DAY_ORDER, DAY_LABEL, ROOM_ORDER
-from utils.components import num, page_header, chart_card, chart_row, kpi_card, kpi_row, empty_fig, empty_state
-from utils.theme import MUTED, BLUE, ORANGE, AQUA, RED, INK, INK2, SEQ_BLUE, style_fig
+from utils.components import num, chart_card, chart_row, kpi_card, kpi_row, empty_fig, empty_state
+from utils.theme import MUTED, BLUE, RED, INK, INK2, SEQ_BLUE, style_fig
 
 SIZE_ORDER = ["Kecil (35-110)", "Sedang (231-246)", "Besar (369-497)"]
 
@@ -21,18 +21,24 @@ def _v1(att):
     fig = go.Figure(go.Bar(
         x=[f"{r}<br>{int(seats[r])} kursi" for r in room_order], y=med.values,
         marker=dict(color=[BLUE if seats[r] >= 369 else MUTED for r in room_order], line=dict(width=0)), width=0.6,
-        text=[f"{v:.0f}%" for v in med.values], textposition="outside",
-        textfont=dict(size=11, color=INK), cliponaxis=False,
+        text=[f"{v:.0f}%" for v in med.values], textposition="inside",
+        # Label di dasar batang supaya tidak bertabrakan dengan garis median.
+        insidetextanchor="start", textangle=0,
+        textfont=dict(size=12, color=["white" if seats[r] >= 369 else INK for r in room_order]),
         hovertemplate="%{x}<br>Median utilisasi: %{y:.1f}%<extra></extra>",
     ))
     fig.add_hline(y=overall, line_color=INK2, line_dash="dash", line_width=1)
-    fig.add_annotation(x=0.99, xref="paper", y=overall + 1.5, yref="y",
-                       text=f"median semua sesi {overall:.1f}%", showarrow=False,
+    fig.add_annotation(x=0.99, xref="paper", y=overall, yref="y", yanchor="bottom",
+                       text=f"median semua sesi {num(overall, 1)}%", showarrow=False,
                        xanchor="right", font=dict(size=11, color=INK2))
-    style_fig(fig, margin=dict(t=32, b=64))
+    style_fig(fig, height=400, margin=dict(t=12, b=84))
     fig.update_layout(showlegend=False)
-    fig.update_yaxes(title="Median utilisasi kursi (%)", range=[0, 75], dtick=15)
-    fig.update_xaxes(title="", tickangle=0)
+    fig.update_yaxes(title="Median utilisasi kursi", ticksuffix="%", range=[0, 75], dtick=15)
+    # Nama ruang dipecah per baris supaya sembilan label tidak bertumpuk.
+    fig.update_xaxes(
+        title="Ruang dan jumlah kursi", tickangle=0, tickmode="array", tickvals=list(range(len(room_order))),
+        ticktext=[f"{r.replace(' ', '<br>').replace('Th', '<br>Th')}<br>{int(seats[r])}" for r in room_order],
+    )
     return fig
 
 
@@ -45,21 +51,21 @@ def _v2(att):
         return empty_fig("Tidak ada slot dengan minimal 5 sesi untuk filter ini.")
     xlabels = [DAY_LABEL[d] for d in masked.columns]
     ylabels = masked.index.astype(str).tolist()
-    zmax = float(np.nanmax(masked.values))
+    zmin, zmax = float(np.nanmin(masked.values)), float(np.nanmax(masked.values))
     fig = go.Figure(go.Heatmap(
         z=masked.values, x=xlabels, y=ylabels,
         colorscale=[[i / (len(SEQ_BLUE) - 1), c] for i, c in enumerate(SEQ_BLUE)],
-        colorbar=dict(title="Rata-rata<br>utilisasi (%)", thickness=12, outlinewidth=0),
-        xgap=2, ygap=2, zmin=0, hoverongaps=False,
+        showscale=False,  # setiap sel sudah berlabel angka
+        xgap=2, ygap=2, hoverongaps=False,
         hovertemplate="%{x}<br>Jam mulai %{y}<br>%{z:.0f}%<extra></extra>",
     ))
     for yi, row in enumerate(masked.values):
         for xi, value in enumerate(row):
             if np.isfinite(value):
-                # Teks putih di sel gelap supaya tetap terbaca (seaborn melakukan ini otomatis).
+                # Teks putih di sel gelap supaya tetap terbaca menurut posisinya di skala warna.
                 fig.add_annotation(x=xlabels[xi], y=ylabels[yi], text=f"{value:.0f}", showarrow=False,
-                                   font=dict(size=11, color="white" if value > 0.55 * zmax else INK))
-    style_fig(fig, margin=dict(l=64, r=16, t=16, b=40))
+                                   font=dict(size=11, color="white" if value - zmin > 0.6 * (zmax - zmin) else INK))
+    style_fig(fig, margin=dict(r=4, t=8, b=28))
     fig.update_xaxes(title="", showgrid=False, showline=False, side="bottom")
     fig.update_yaxes(title="Jam mulai", autorange="reversed", showgrid=False, showline=False, type="category")
     return fig
@@ -90,15 +96,16 @@ def _v4(att):
         ))
         fig.add_shape(type="line", xref="x", yref="y", x0=i - 0.20, x1=i + 0.20, y0=m, y1=m,
                       line=dict(color="white", width=2))
-        fig.add_annotation(x=cat, y=-9, yref="y", text=f"n = {len(vals)}", showarrow=False,
+        fig.add_annotation(x=cat, y=-9, yref="y", text=f"n = {num(len(vals), 0)}", showarrow=False,
                            font=dict(size=11, color=INK2))
     fig.add_hline(y=100, line_color=RED, line_dash="dash", line_width=1)
     fig.add_annotation(x=0.98, xref="paper", y=104, yref="y", text="kapasitas penuh", showarrow=False,
                        xanchor="right", font=dict(size=11, color=RED))
     style_fig(fig, margin=dict(t=32, b=48))
     fig.update_layout(showlegend=False, boxmode="group")
-    fig.update_yaxes(title="Utilisasi kursi (%)", range=[-14, 122], dtick=20)
-    fig.update_xaxes(title="", categoryorder="array", categoryarray=SIZE_ORDER)
+    fig.update_yaxes(title="Utilisasi kursi", ticksuffix="%", range=[-14, 122], dtick=20)
+    fig.update_xaxes(title="", categoryorder="array", categoryarray=SIZE_ORDER, tickangle=0,
+                     tickmode="array", tickvals=SIZE_ORDER, ticktext=[s.replace(" ", "<br>") for s in SIZE_ORDER])
     return fig
 
 
@@ -120,31 +127,27 @@ def _v5(att):
         hovertemplate="Rentang utilisasi: %{x}<br>Jumlah sesi: %{y}<extra></extra>",
     ))
     fig.add_vline(x=median, line_color=INK, line_width=1.2)
-    fig.add_annotation(x=median + 1.5, xref="x", y=0.92, yref="paper", text=f"median {median:.1f}%",
+    fig.add_annotation(x=median + 1.5, xref="x", y=0.92, yref="paper", text=f"median {num(median, 1)}%",
                        showarrow=False, xanchor="left", font=dict(size=11, color=INK))
     fig.add_vline(x=100, line_color=RED, line_dash="dash", line_width=1)
-    style_fig(fig, margin=dict(t=32))
+    fig.add_annotation(x=99, xref="x", y=0.80, yref="paper", text="kapasitas penuh",
+                       showarrow=False, xanchor="right", font=dict(size=11, color=RED))
+    style_fig(fig, height=420)
     fig.update_layout(bargap=0, showlegend=False)
-    fig.update_xaxes(title="Utilisasi kursi per sesi (%)", range=[0, 120], dtick=20)
+    fig.update_xaxes(title="Utilisasi kursi per sesi", ticksuffix="%", range=[0, 120], dtick=20)
     fig.update_yaxes(title="Jumlah sesi")
     return fig
 
 
 def layout(data):
     att = data["att"].copy()
-    header = page_header(
-        "Utilisasi Ruang",
-        "Bagaimana tingkat utilisasi kursi dan perbedaannya berdasarkan kapasitas ruangan, hari, dan jam perkuliahan?",
-        eyebrow="Pertanyaan analisis 1",
-    )
     if att.empty:
-        return html.Div([header, empty_state()])
+        return empty_state()
     sizes = att.groupby(att["room_size"].astype(str))["seat_util"].median()
     big = sizes.get("Besar (369-497)")
     small = sizes.get("Kecil (35-110)")
     over = int((att["seat_util"] > 100).sum())
     return html.Div([
-        header,
         kpi_row([
             kpi_card("Median utilisasi kursi", f"{num(att['seat_util'].median(), 1)}%", f"{num(len(att), 0)} sesi"),
             kpi_card("Median ruang kecil vs besar",
@@ -155,9 +158,9 @@ def layout(data):
         chart_row(
             (chart_card(_v1(att), "Ruang besar paling jarang terisi",
                         "Median utilisasi kursi per ruang. Median dipakai karena distribusi utilisasi menceng ke kanan.",
-                        tag="V1"), 7),
+                        tag="V1", wide=True), 7),
             (chart_card(_v2(att), "Slot 17.00 dan 18.00 paling padat, siang hari cenderung sepi",
-                        "Rata-rata utilisasi menurut hari dan jam mulai.",
+                        "Rata-rata utilisasi kursi (%) per hari dan jam mulai.",
                         tag="V2", note="Sel dengan kurang dari 5 sesi dikosongkan agar tidak menyesatkan."), 5),
         ),
         chart_row(

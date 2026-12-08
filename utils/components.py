@@ -11,16 +11,6 @@ def num(x, d=1):
     return f"{x:,.{d}f}".replace(",", "#").replace(".", ",").replace("#", ".")
 
 
-def page_header(title, subtitle, eyebrow=None):
-    return html.Div(
-        [
-            html.H2(title, className="page-title"),
-            html.P(subtitle, className="page-subtitle"),
-        ],
-        className="page-header",
-    )
-
-
 def kpi_card(label, value, sub=None):
     return html.Div(
         [
@@ -33,7 +23,7 @@ def kpi_card(label, value, sub=None):
 
 
 def kpi_row(cards):
-    """Satu strip KPI dengan garis pemisah tipis, bukan kartu terpisah."""
+    """Satu panel KPI dengan garis pemisah tipis. KPI pertama adalah angka utama halaman."""
     return html.Div(cards, className="kpi-strip")
 
 
@@ -43,8 +33,9 @@ def graph(fig):
     return dcc.Graph(figure=fig, config=GRAPH_CONFIG, style={"height": f"{height}px", "width": "100%"})
 
 
-def chart_card(fig, title, subtitle=None, tag=None, note=None):
-    """Kartu grafik: label (V1..V9), judul temuan, subjudul penjelasan, grafik, catatan opsional."""
+def chart_card(fig, title, subtitle=None, tag=None, note=None, wide=False):
+    """Kartu grafik: label (V1..V9), judul temuan, subjudul penjelasan, grafik, catatan opsional.
+    wide: di ponsel grafik bisa digeser ke samping, untuk grafik dengan banyak kategori."""
     head = html.Div(
         [
             html.H3(title, className="chart-card-title"),
@@ -53,7 +44,8 @@ def chart_card(fig, title, subtitle=None, tag=None, note=None):
         className="chart-card-head",
     )
     return html.Div(
-        [head, graph(fig), html.P(note, className="chart-card-note") if note else None],
+        [head, html.Div(graph(fig), className="graph-wide") if wide else graph(fig),
+         html.P(note, className="chart-card-note") if note else None],
         className="chart-card",
     )
 
@@ -77,27 +69,39 @@ def empty_fig(message="Tidak ada data untuk kombinasi filter ini."):
     return fig
 
 
-def empty_state(message="Tidak ada sesi yang cocok dengan filter. Longgarkan filter atau klik Reset filter."):
-    return html.Div(message, className="empty-state")
+def empty_state(message="Longgarkan filter atau klik Reset untuk menampilkan semua sesi.",
+                title="Tidak ada sesi yang cocok dengan filter"):
+    return html.Div([html.Div(title, className="state-title"), html.Div(message)], className="state-box")
+
+
+def error_state():
+    return html.Div(
+        [
+            html.Div("Halaman ini gagal dimuat", className="state-title"),
+            html.Div("Ubah filter atau muat ulang halaman. Jika masih terjadi, periksa log server."),
+        ],
+        className="state-box state-error", role="alert",
+    )
 
 
 def story_card(step, question, children):
-    """Kartu narasi untuk alur what happened, why, what it means, what to do."""
-    return html.Div(
+    """Satu bagian narasi: pertanyaan dan jawabannya di kiri, bukti angka di kanan."""
+    return html.Section(
         [
-            html.Div(step, className="story-step"),
-            html.H3(question, className="story-question"),
+            html.Div([html.Div(step, className="story-step"), html.H2(question, className="story-question")]),
             html.Div(children, className="story-body"),
         ],
         className="story-card",
     )
 
 
-def simple_table(header, rows, className="stat-table"):
+def simple_table(header, rows, className="stat-table", numeric=()):
+    """Tabel HTML. numeric berisi indeks kolom angka yang dirata-kanankan."""
+    cls = ["num" if i in numeric else None for i in range(len(header))]
     return html.Table(
         [
-            html.Thead(html.Tr([html.Th(h) for h in header])),
-            html.Tbody([html.Tr([html.Td(c) for c in r]) for r in rows]),
+            html.Thead(html.Tr([html.Th(h, className=c) for h, c in zip(header, cls)])),
+            html.Tbody([html.Tr([html.Td(v, className=c) for v, c in zip(r, cls)]) for r in rows]),
         ],
         className=className,
     )

@@ -2,7 +2,7 @@
 from dash import html
 
 from processing import simulation
-from utils.components import num, page_header, kpi_card, kpi_row, story_card, simple_table, note
+from utils.components import num, kpi_card, kpi_row, story_card, simple_table, note
 
 RECOMMENDATIONS = [
     ("Alokasikan ruang berdasarkan perkiraan kehadiran plus cadangan, bukan enrollment",
@@ -68,11 +68,6 @@ def layout(data):
     )
 
     return html.Div([
-        page_header(
-            "Temuan & Rekomendasi",
-            "Ringkasan hasil analisis dalam empat langkah. Angka dihitung dari seluruh data dan tidak terpengaruh filter.",
-            eyebrow="Kesimpulan",
-        ),
         story_card("1. Apa yang terjadi", "Kursi banyak kosong dan kehadiran terus turun", happened),
         story_card("2. Mengapa terjadi", "Ruang terlalu besar untuk kehadiran yang sebenarnya", why),
         story_card("3. Apa artinya", "Kapasitas bisa dibebaskan lewat realokasi, bukan pembangunan", meaning),

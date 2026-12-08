@@ -1,3 +1,6 @@
+import json
+import logging
+
 import dash
 from dash import html, Input, Output
 import dash_bootstrap_components as dbc
@@ -5,26 +8,8 @@ import dash_bootstrap_components as dbc
 from processing import simulation, stats
 from tabs import tab_overview, tab_utilization, tab_attendance, tab_robod, tab_scenario, tab_findings
 from utils import filters
-from utils.components import empty_state, num
+from utils.components import empty_state, error_state, num
 from utils.data_loader import load_all_data
-
-import plotly.graph_objects as go
-import plotly.io as pio
-
-pio.templates["smart"] = go.layout.Template(
-    layout=dict(
-        font=dict(family="DM Sans, sans-serif", color="#16213a", size=12),
-        colorway=["#257de0", "#f97316", "#14b8a6", "#8b5cf6", "#f59e0b", "#ec4899"],
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        xaxis=dict(gridcolor="#edf1f7", linecolor="#d5deec", zeroline=False, ticks="outside", tickcolor="#d5deec"),
-        yaxis=dict(gridcolor="#edf1f7", linecolor="#d5deec", zeroline=False),
-        hoverlabel=dict(bgcolor="white", bordercolor="#d5deec", font=dict(family="DM Sans, sans-serif", size=13, color="#16213a")),
-        legend=dict(bgcolor="rgba(255,255,255,0)", font=dict(size=12)),
-        title=dict(font=dict(size=15)),
-    )
-)
-pio.templates.default = "plotly_white+smart"
 
 DATA = load_all_data()
 SIM_ATT, SLOTS = simulation.prepare(DATA["att"])
@@ -61,60 +46,100 @@ STATIC_PAGES = {
 }
 CONTROL_BARS = {"unsw-filters": set(UNSW_TABS), "robod-filters": {"robod"}, "scenario-filters": {"scenario"}}
 
-header = html.Div(
-    [
-        html.Div("📊", className="header-logo"),
-        html.Div(
-            [
-                html.H1("Smart Occupancy & Space Management", className="header-title"),
-                html.P(
-                    "Analisis utilisasi ruang perkuliahan, kehadiran, simulasi realokasi, dan data sensor ROBOD",
-                    className="header-subtitle",
-                ),
-            ],
-            className="header-text",
-        ),
-    ],
-    className="app-header",
-)
+# Judul dan pertanyaan analisis tiap halaman.
+PAGE_META = {
+    "overview": ("Gambaran Umum",
+                 "Pemanfaatan ruang perkuliahan belum tentu sebanding dengan kapasitas ruang yang dialokasikan."),
+    "utilization": ("Utilisasi Ruang",
+                    "Bagaimana tingkat utilisasi kursi dan perbedaannya berdasarkan kapasitas ruangan, hari, dan jam perkuliahan?"),
+    "attendance": ("Kehadiran",
+                   "Bagaimana tren tingkat kehadiran sepanjang semester dan karakteristik kelas apa yang berkaitan dengan perubahan kehadiran?"),
+    "robod": ("ROBOD & Energi",
+              "Bagaimana hubungan jumlah perangkat Wi-Fi dan kadar CO₂ dengan jumlah orang aktual, dan berapa energi yang digunakan saat ruang kosong?"),
+    "scenario": ("Skenario Realokasi",
+                 "Seberapa besar kapasitas yang dapat dibebaskan jika setiap kelas dipindah ke ruang terkecil yang muat, "
+                 "tanpa bentrok jadwal dan tanpa melebihi kapasitas?"),
+    "findings": ("Temuan & Rekomendasi",
+                 "Ringkasan hasil analisis dalam empat langkah. Angka dihitung dari seluruh data dan tidak terpengaruh filter."),
+}
+
+
+def _source(name, detail):
+    return html.Div([html.Div(name, className="source-name"), html.Div(detail)], className="source")
+
 
 # Tab hanya berisi navigasi; isi halaman dirender lewat callback agar grafik dibuat saat tab terlihat
-# dan lebarnya selalu pas.
-tabs = dbc.Tabs(
-    [dbc.Tab(label=label, tab_id=tab_id) for tab_id, label in TABS],
-    id="main-tabs",
-    active_tab="overview",
+# dan lebarnya selalu pas. Di layar lebar tab tampil sebagai sidebar, di layar kecil sebagai baris di atas.
+sidebar = html.Div(
+    [
+        html.Div("Smart Occupancy & Space Management", className="brand"),
+        html.Nav(
+            dbc.Tabs([dbc.Tab(label=label, tab_id=tab_id) for tab_id, label in TABS],
+                     id="main-tabs", active_tab="overview"),
+            className="side-nav",
+        ),
+        html.Div(
+            [
+                _source("UNSW Attendance", f"{num(len(DATA['att']), 0)} sesi, {len(ROOMS)} ruang\n2017 dan 2018"),
+                _source("ROBOD", f"{DATA['robod']['room'].nunique()} ruang, interval 5 menit\n2021"),
+            ],
+            className="sources",
+        ),
+    ],
+    className="sidebar",
 )
 
-footer = html.Div(
+footer = html.Footer(
     [
         html.Span("Sumber: Dataset UNSW Attendance dan ROBOD"),
-        html.Span(" | ", className="footer-sep"),
         html.Span("Kelompok 7 - KS5104 Analitik dan Visualisasi Data"),
     ],
     className="dashboard-footer",
 )
 
-# Header, tab, dan filter global menempel bersama di atas saat halaman di-scroll.
+# Hanya baris filter yang menempel di atas saat halaman di-scroll.
 app.layout = html.Div(
     [
-        html.Div(
+        sidebar,
+        html.Main(
             [
-                header,
+                html.Header(
+                    [
+                        html.H1(PAGE_META["overview"][0], id="page-title", className="page-title"),
+                        html.P(PAGE_META["overview"][1], id="page-subtitle", className="page-subtitle"),
+                    ],
+                    className="page-header",
+                ),
                 html.Div(
                     [
-                        html.Div(tabs, className="tabs-bar"),
-                        html.Div([filters.filter_bar(), tab_robod.controls(), tab_scenario.controls()], id="filter-wrap"),
+                        html.Button("Filter", id="filter-toggle", n_clicks=0, className="btn-quiet filter-toggle"),
+                        html.Div([filters.filter_bar(), tab_robod.controls(), tab_scenario.controls()],
+                                 className="filter-panel"),
                     ],
-                    className="sticky-inner",
+                    id="filter-wrap", className="filter-wrap",
                 ),
+                html.Div(id="tab-content", className="tab-page"),
+                footer,
             ],
-            className="sticky-top-area",
+            className="main",
         ),
-        html.Div(html.Div(id="tab-content", className="tab-page"), className="main-content"),
-        footer,
     ],
     className="app-container",
+)
+
+app.clientside_callback(
+    "function(tab) { const meta = %s; window.scrollTo(0, 0); return meta[tab] || meta.overview; }"
+    % json.dumps(PAGE_META),
+    Output("page-title", "children"),
+    Output("page-subtitle", "children"),
+    Input("main-tabs", "active_tab"),
+)
+# Tombol Filter hanya tampil di layar kecil.
+app.clientside_callback(
+    "function(n) { return n % 2 ? ['filter-wrap open', 'Tutup filter'] : ['filter-wrap', 'Filter']; }",
+    Output("filter-wrap", "className"),
+    Output("filter-toggle", "children"),
+    Input("filter-toggle", "n_clicks"),
 )
 
 FILTER_INPUTS = [
@@ -126,16 +151,7 @@ FILTER_INPUTS = [
 ]
 
 
-@app.callback(
-    Output("tab-content", "children"),
-    Input("main-tabs", "active_tab"),
-    *FILTER_INPUTS,
-    Input("r-room", "value"),
-    Input("r-scope", "value"),
-    Input("s-scenario", "value"),
-    Input("s-buffer", "value"),
-)
-def render_tab(active_tab, years, sizes, days, ctype, weeks, rooms, scope, scenario, buffer_pct):
+def build_tab(active_tab, years, sizes, days, ctype, weeks, rooms, scope, scenario, buffer_pct):
     if active_tab in STATIC_PAGES:
         return STATIC_PAGES[active_tab]
     if active_tab == "robod":
@@ -147,6 +163,23 @@ def render_tab(active_tab, years, sizes, days, ctype, weeks, rooms, scope, scena
     if att.empty:
         return empty_state()
     return build({**DATA, "att": att})
+
+
+@app.callback(
+    Output("tab-content", "children"),
+    Input("main-tabs", "active_tab"),
+    *FILTER_INPUTS,
+    Input("r-room", "value"),
+    Input("r-scope", "value"),
+    Input("s-scenario", "value"),
+    Input("s-buffer", "value"),
+)
+def render_tab(*args):
+    try:
+        return build_tab(*args)
+    except Exception:
+        logging.getLogger(__name__).exception("Gagal merender tab %s", args[0])
+        return error_state()
 
 
 @app.callback(

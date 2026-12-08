@@ -5,8 +5,8 @@ import plotly.graph_objects as go
 from scipy import stats
 from dash import html
 
-from utils.components import num, page_header, chart_card, chart_row, kpi_card, kpi_row, empty_fig, empty_state
-from utils.theme import BLUE, ORANGE, INK, INK2, style_fig
+from utils.components import num, chart_card, chart_row, kpi_card, kpi_row, empty_fig, empty_state
+from utils.theme import BLUE, BLUE_BAND, ORANGE, ORANGE_BAND, LEGEND_TOP, INK, INK2, style_fig
 
 WEEK13_N = 37  # jumlah sesi minggu ke-13 2017 seperti tertulis di notebook
 
@@ -17,7 +17,7 @@ def _v3(att):
     if trend.empty and not att["week13_flag"].any():
         return empty_fig()
     fig = go.Figure()
-    for year, color, band in [(2017, BLUE, "rgba(37,125,224,0.15)"), (2018, ORANGE, "rgba(244,114,48,0.15)")]:
+    for year, color, band in [(2017, BLUE, BLUE_BAND), (2018, ORANGE, ORANGE_BAND)]:
         g = trend[trend["year"] == year].sort_values("week")
         if g.empty:
             continue
@@ -42,10 +42,10 @@ def _v3(att):
         fig.add_annotation(x=13, y=w13, text=f"Minggu 13 (n = {WEEK13_N} sesi)<br>tidak dipakai untuk tren",
                            showarrow=True, arrowhead=0, ax=-120, ay=-60,
                            font=dict(size=11, color=INK2), arrowcolor=INK2, arrowwidth=1)
-    style_fig(fig, margin=dict(t=32))
-    fig.update_layout(legend=dict(title=dict(text="Tahun"), x=0.02, xanchor="left", y=0.04, yanchor="bottom"))
+    style_fig(fig, margin=dict(t=40))
+    fig.update_layout(legend=LEGEND_TOP)
     fig.update_xaxes(title="Minggu perkuliahan", tickmode="array", tickvals=list(range(1, 14)), range=[0.7, 13.5])
-    fig.update_yaxes(title="Tingkat kehadiran (% dari enrollment)", range=[35, 85], dtick=10)
+    fig.update_yaxes(title="Kehadiran (% dari enrollment)", ticksuffix="%", range=[35, 85], dtick=10)
     return fig
 
 
@@ -66,10 +66,10 @@ def _v6(att):
         line=dict(color=ORANGE, width=2), marker=dict(size=7, color=ORANGE),
         hovertemplate="Median enrollment: %{x:.0f}<br>Median kehadiran: %{y:.1f}%<extra></extra>",
     ))
-    style_fig(fig, margin=dict(t=44))
-    fig.update_layout(legend=dict(orientation="h", x=0, xanchor="left", y=1.02, yanchor="bottom"))
+    style_fig(fig, height=390, margin=dict(t=40))
+    fig.update_layout(legend=LEGEND_TOP)
     fig.update_xaxes(title="Enrollment (mahasiswa terdaftar)")
-    fig.update_yaxes(title="Tingkat kehadiran (%)")
+    fig.update_yaxes(title="Tingkat kehadiran", ticksuffix="%")
     return fig, rho
 
 
@@ -81,14 +81,14 @@ def _v7(att):
         return empty_fig("Tidak ada fakultas dengan minimal 30 sesi untuk filter ini.")
     fig = go.Figure(go.Bar(
         y=fac.index.tolist(), x=fac["median"], orientation="h", marker=dict(color=BLUE), width=0.6,
-        text=[f"{num(v, 0)}%  (n = {int(n)})" for v, n in zip(fac["median"], fac["size"])],
+        text=[f"{num(v, 0)}%  (n = {num(n, 0)})" for v, n in zip(fac["median"], fac["size"])],
         textposition="outside", textfont=dict(size=11, color=INK), cliponaxis=False,
         customdata=np.column_stack([fac["size"].values]),
         hovertemplate="%{y}<br>Median kehadiran: %{x:.1f}%<br>Jumlah sesi: %{customdata[0]}<extra></extra>",
     ))
     style_fig(fig, margin=dict(l=10, r=110, t=16, b=56))
     fig.update_layout(showlegend=False)
-    fig.update_xaxes(title="Median tingkat kehadiran (%)", range=[0, 100], dtick=20)
+    fig.update_xaxes(title="Median tingkat kehadiran", range=[0, 100], showticklabels=False)  # nilai ada di label batang
     fig.update_yaxes(title="", showgrid=False, automargin=True)
     return fig
 
@@ -106,18 +106,12 @@ def _early_late(att):
 
 def layout(data):
     att = data["att"].copy()
-    header = page_header(
-        "Kehadiran",
-        "Bagaimana tren tingkat kehadiran sepanjang semester dan karakteristik kelas apa yang berkaitan dengan perubahan kehadiran?",
-        eyebrow="Pertanyaan analisis 2",
-    )
     if att.empty:
-        return html.Div([header, empty_state()])
+        return empty_state()
     f6, rho = _v6(att)
     early, late = _early_late(att)
     lec = att.groupby("lecture")["att_rate"].median()
     return html.Div([
-        header,
         kpi_row([
             kpi_card("Median tingkat kehadiran", f"{num(att['att_rate'].median(), 1)}%", f"{num(len(att), 0)} sesi"),
             kpi_card("Awal vs akhir periode", f"{num(early, 0)}% ke {num(late, 0)}%" if early is not None else "-",

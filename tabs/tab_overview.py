@@ -3,9 +3,9 @@ import plotly.graph_objects as go
 from dash import html
 
 from processing.translations import ROOM_ORDER
-from utils.components import (num, page_header, kpi_card, kpi_row, chart_card, chart_row, note,
+from utils.components import (num, kpi_card, kpi_row, chart_card, chart_row, note,
                               empty_fig, empty_state, story_card)
-from utils.theme import MUTED, BLUE, ORANGE, INK, style_fig
+from utils.theme import MUTED, BLUE, ORANGE, INK, LEGEND_TOP, style_fig
 
 
 def _trend(att):
@@ -23,9 +23,9 @@ def _trend(att):
             hovertemplate=f"Tahun {year}<br>Minggu %{{x}}<br>Rata-rata kehadiran %{{y:.1f}}%<extra></extra>",
         ))
     style_fig(fig, margin=dict(t=40))
-    fig.update_layout(legend=dict(orientation="h", x=0, xanchor="left", y=1.02, yanchor="bottom"))
+    fig.update_layout(legend=LEGEND_TOP)
     fig.update_xaxes(title="Minggu perkuliahan", tickmode="array", tickvals=list(range(1, 13)), range=[0.7, 12.3])
-    fig.update_yaxes(title="Rata-rata kehadiran (%)", rangemode="tozero")
+    fig.update_yaxes(title="Rata-rata kehadiran", ticksuffix="%", rangemode="tozero")
     return fig
 
 
@@ -42,8 +42,8 @@ def _rooms(att):
         textfont=dict(size=11, color=INK), cliponaxis=False,
         hovertemplate="%{y}<br>Median utilisasi: %{x:.1f}%<extra></extra>",
     ))
-    style_fig(fig, margin=dict(l=10, r=40, t=40))
-    fig.update_xaxes(title="Median utilisasi kursi (%)", range=[0, 75], dtick=15)
+    style_fig(fig, margin=dict(l=10, r=32, t=12))
+    fig.update_xaxes(title="Median utilisasi kursi", ticksuffix="%", range=[0, 75], dtick=15)
     fig.update_yaxes(autorange="reversed", showgrid=False, automargin=True)
     return fig
 
@@ -63,14 +63,8 @@ def _story():
 
 def layout(data):
     att = data["att"]
-    header = page_header(
-        "Gambaran Umum",
-        "Pemanfaatan ruang perkuliahan belum tentu sebanding dengan kapasitas ruang yang dialokasikan. "
-        "Gunakan filter di atas untuk melihat kelompok tertentu.",
-        eyebrow="Ringkasan",
-    )
     if att.empty:
-        return html.Div([header, empty_state()])
+        return empty_state()
 
     median_util = att["seat_util"].median()
     weighted_util = att["attendance"].sum() / att["NumSeats"].sum() * 100
@@ -78,7 +72,6 @@ def layout(data):
     attendance = att["att_rate"].median()
 
     return html.Div([
-        header,
         kpi_row([
             kpi_card("Median utilisasi kursi", f"{num(median_util, 1)}%", f"dari {num(len(att), 0)} sesi"),
             kpi_card("Sesi terisi kurang dari 30%", f"{num(low_share, 1)}%", "porsi dari seluruh sesi terpilih"),

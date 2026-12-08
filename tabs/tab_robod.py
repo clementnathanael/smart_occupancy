@@ -3,12 +3,11 @@ import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from scipy import stats
-from dash import html, dcc
-import dash_bootstrap_components as dbc
+from dash import html
 
-from utils.filters import control_bar, field
-from utils.components import num, page_header, chart_card, chart_row, note, kpi_card, kpi_row, empty_fig, empty_state
-from utils.theme import BLUE, ORANGE, INK, GRID, style_fig
+from utils.filters import control_bar, field, multi_toggle, single_toggle
+from utils.components import num, chart_card, chart_row, note, kpi_card, kpi_row, empty_fig, empty_state
+from utils.theme import BLUE, ORANGE, INK, LEGEND_TOP, style_fig
 
 ROOM_FUNCTION = {"Room 1": "Lecture room", "Room 2": "Lecture room", "Room 3": "Office", "Room 4": "Office", "Room 5": "Library"}
 
@@ -24,13 +23,13 @@ def _v8(wh):
     rho_co2 = stats.spearmanr(wh["indoor_co2"], wh["occupant_count"], nan_policy="omit")[0]
 
     fig = make_subplots(rows=1, cols=2, shared_yaxes=True, horizontal_spacing=0.06,
-                        subplot_titles=(f"Spearman ρ = {rho_wifi:.2f}", f"Spearman ρ = {rho_co2:.2f}"))
+                        subplot_titles=(f"Wi-Fi, ρ = {num(rho_wifi, 2)}", f"CO₂, ρ = {num(rho_co2, 2)}"))
     # Scattergl (WebGL): puluhan ribu titik tetap lancar dibanding scatter SVG biasa.
     fig.add_trace(go.Scattergl(x=wh["wifi_connected_devices"], y=y, mode="markers", name="Wi-Fi",
         marker=dict(size=4, color=BLUE, opacity=0.15),
         hovertemplate="Perangkat Wi-Fi: %{x}<br>Jumlah orang (dengan jitter): %{y:.1f}<extra></extra>"), row=1, col=1)
     fig.add_trace(go.Scattergl(x=wh["indoor_co2"], y=y, mode="markers", name="CO₂",
-        marker=dict(size=4, color=ORANGE, opacity=0.15),
+        marker=dict(size=4, color=BLUE, opacity=0.15),
         hovertemplate="CO₂: %{x:.0f} ppm<br>Jumlah orang (dengan jitter): %{y:.1f}<extra></extra>"), row=1, col=2)
     style_fig(fig, margin=dict(t=40))
     fig.update_layout(showlegend=False)
@@ -58,10 +57,11 @@ def _v9(robod):
                                  width=0.36, hovertemplate="%{x}<br>" + name + ": %{y:.3f} kW<extra></extra>"))
     style_fig(fig, margin=dict(t=44, b=64))
     fig.update_layout(barmode="group", bargap=0.18, bargroupgap=0.02,
-                      legend=dict(orientation="h", x=0, xanchor="left", y=1.02, yanchor="bottom"))
+                      legend=LEGEND_TOP)
     fig.update_yaxes(title="Rata-rata daya ruang (kW)", rangemode="tozero",
                      range=[0, float(np.nanmax(pw.values)) * 1.15])
-    fig.update_xaxes(title="", showgrid=False)
+    fig.update_xaxes(title="", tickangle=0, tickmode="array", tickvals=list(range(len(labels))),
+                     ticktext=[t.replace("Lecture room", "Lecture<br>room") for t in labels])
     return fig
 
 
@@ -74,30 +74,20 @@ SCOPE_OPTIONS = [
 
 def controls():
     return control_bar([
-        field("Ruang (1 dan 2 lecture room, 3 dan 4 office, 5 library)", dcc.Dropdown(
-            id="r-room", options=ROOM_OPTIONS, value=[o["value"] for o in ROOM_OPTIONS],
-            multi=True, clearable=False, className="filter-dropdown"), 6, md=12),
-        field("Cakupan waktu", dcc.RadioItems(
-            id="r-scope", options=SCOPE_OPTIONS, value="work", inline=True, className="filter-check",
-            inputClassName="filter-check-input", labelClassName="filter-check-label"), 6, md=12),
+        field("Ruang (1 dan 2 lecture room, 3 dan 4 office, 5 library)",
+              multi_toggle("r-room", ROOM_OPTIONS, [o["value"] for o in ROOM_OPTIONS])),
+        field("Cakupan waktu", single_toggle("r-scope", SCOPE_OPTIONS, "work")),
     ], "robod-filters")
 
 
 def layout(robod, rooms, scope):
-    return html.Div([
-        page_header(
-            "ROBOD & Energi",
-            "Bagaimana hubungan jumlah perangkat Wi-Fi dan kadar CO₂ dengan jumlah orang aktual, dan berapa energi yang digunakan saat ruang kosong?",
-            eyebrow="Pertanyaan analisis 4",
-        ),
-        body(robod, rooms, scope),
-    ])
+    return body(robod, rooms, scope)
 
 
 def body(robod, rooms, scope):
     sel = robod[robod["room"].isin(rooms or [])]
     if sel.empty:
-        return empty_state("Pilih minimal satu ruang.")
+        return empty_state("Pilih minimal satu ruang di bagian atas.", title="Belum ada ruang yang dipilih")
     scoped = sel[sel["working_hours"]] if scope == "work" else sel
     valid = scoped.dropna(subset=["indoor_co2"])
     rho_wifi = stats.spearmanr(valid["wifi_connected_devices"], valid["occupant_count"])[0] if len(valid) > 2 else float("nan")
@@ -114,7 +104,7 @@ def body(robod, rooms, scope):
         ]),
         chart_row(
             (chart_card(_v8(scoped), "Wi-Fi lebih erat dengan jumlah orang dibanding CO₂",
-                        f"Data {scope_text}, dengan sedikit jitter agar titik bertumpuk terlihat.",
+                        f"Data {scope_text}, dengan sedikit jitter agar titik bertumpuk terlihat. ρ adalah korelasi Spearman.",
                         tag="V8"), 7),
             (chart_card(_v9(scoped), "Ruang tetap memakai listrik saat kosong",
                         f"Rata-rata daya listrik tingkat ruang saat kosong dan terisi, {scope_text}.",
