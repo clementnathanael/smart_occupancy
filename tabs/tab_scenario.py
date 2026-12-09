@@ -22,7 +22,7 @@ def _fmt(x, d=0):
 def controls():
     return control_bar([
         field("Dasar kebutuhan kursi", single_toggle("s-scenario", SCENARIO_OPTIONS, "B")),
-        field("Cadangan kapasitas (10% berarti 100 orang butuh ruang minimal 110 kursi)", dcc.Slider(
+        field("Cadangan kapasitas", dcc.Slider(
             id="s-buffer", min=0, max=50, step=5, value=10,
             marks={v: f"{v}%" for v in range(0, 55, 10)}), grow=True),
     ], "scenario-filters")
@@ -136,35 +136,47 @@ def _util_fig(sessions):
     return fig
 
 
+def _hours_title(freed_big):
+    if round(freed_big) > 0:
+        return "Beban jam pindah dari ruang besar ke ruang kecil dan sedang"
+    if round(freed_big) < 0:
+        return "Beban jam ruang besar justru bertambah"
+    return "Beban jam ruang besar tidak berubah"
+
+
+def _util_title(before, after):
+    change = round(after, 1) - round(before, 1)
+    trend = "naik" if change > 0 else "turun" if change < 0 else "tidak berubah"
+    return f"Utilisasi per sesi {trend} setelah realokasi"
+
+
 def body(sim_base, scenario, buffer_pct):
     att_prepared, slots, rooms = sim_base
     r = simulation.run(att_prepared, slots, rooms, scenario, buffer_pct or 0)
     freed_big = r["jam_ruang_besar_sebelum"] - r["jam_ruang_besar_sesudah"]
-    basis = "enrollment maksimum" if scenario == "A" else "kehadiran puncak"
+    empty_cut = r["penurunan_kursi_kosong_pct"]
     return html.Div([
         kpi_row([
-            kpi_card("Penurunan kursi kosong × jam", f"{num(r['penurunan_kursi_kosong_pct'], 1)}%",
+            kpi_card("Penurunan kursi kosong × jam" if empty_cut >= 0 else "Kenaikan kursi kosong × jam",
+                     f"{num(abs(empty_cut), 1)}%",
                      f"{_fmt(r['kursi_kosong_jam_sebelum'])} menjadi {_fmt(r['kursi_kosong_jam_sesudah'])}"),
-            kpi_card("Jam ruang besar dibebaskan", f"{_fmt(freed_big)} jam",
+            kpi_card("Jam ruang besar dibebaskan" if freed_big >= 0 else "Jam ruang besar bertambah",
+                     f"{_fmt(abs(freed_big))} jam",
                      f"dari {_fmt(r['jam_ruang_besar_sebelum'])} jam di 3 ruang 369 sampai 497 kursi"),
-            kpi_card("Median utilisasi kursi", f"{num(r['median_util_sebelum'], 1)}% ke {num(r['median_util_sesudah'], 1)}%",
-                     "sebelum dan sesudah realokasi"),
+            kpi_card("Median utilisasi kursi", f"{num(r['median_util_sebelum'], 1)}% ke {num(r['median_util_sesudah'], 1)}%"),
             kpi_card("Kelas dipindah", f"{r['dipindah']} dari {r['kelas_mingguan']}",
                      f"{r['bentrok_sesudah']} bentrok jadwal, {r['tidak_teralokasi']} kelas perlu penanganan manual"),
         ]),
         chart_row(
-            (chart_card(_hours_fig(r["hours_by_room"], rooms), "Beban jam pindah dari ruang besar ke ruang kecil dan sedang",
-                        f"Total jam pemakaian tiap ruang sebelum dan sesudah realokasi berbasis {basis} + {buffer_pct}%.",
+            (chart_card(_hours_fig(r["hours_by_room"], rooms), _hours_title(freed_big),
                         tag="V10"), 7),
-            (chart_card(_util_fig(r["sessions"]), "Utilisasi per sesi naik setelah realokasi",
-                        "Sebaran utilisasi kursi per sesi. Garis merah menandai kapasitas penuh.",
+            (chart_card(_util_fig(r["sessions"]), _util_title(r["median_util_sebelum"], r["median_util_sesudah"]),
                         tag="V11"), 5),
         ),
         _moves_section(r["sessions"]),
-        note("Asumsi simulasi. Setiap kelas mingguan memakai satu ruang untuk seluruh minggunya, kelas diproses dari kebutuhan kursi terbesar "
-             "(best-fit decreasing), dan kebutuhan fasilitas khusus serta jarak antargedung belum diperhitungkan. Skenario B memakai kehadiran "
-             "puncak yang baru diketahui setelah semester selesai, sehingga penerapannya membutuhkan prediksi kehadiran dan cadangan kapasitas. Kursi × jam yang dilepas adalah kapasitas terjadwal, "
-             "bukan bukti langsung penghematan listrik, biaya, atau gedung yang bisa ditutup."),
+        note("Asumsi: setiap kelas memakai satu ruang untuk seluruh minggunya, tanpa memperhitungkan fasilitas khusus dan jarak antargedung. "
+             "Skenario B memakai kehadiran puncak yang baru diketahui setelah semester selesai. "
+             "Kursi × jam yang dilepas bukan bukti penghematan listrik atau biaya."),
     ])
 
 
@@ -182,9 +194,7 @@ def _moves_section(sessions):
     return html.Div([
         html.Div([
             html.Div([
-                html.H3("Contoh perpindahan kelas", className="chart-card-title"),
-                html.P("Pilih satu kelas mingguan untuk membandingkan ruang dan utilisasinya sebelum dan sesudah realokasi.",
-                       className="chart-card-subtitle mb-2"),
+                html.H3("Contoh perpindahan kelas", className="chart-card-title mb-2"),
                 dcc.Dropdown(id="s-example", options=[r["label"] for r in store], value=store[0]["label"],
                              clearable=False, className="filter-dropdown"),
                 dcc.Store(id="s-example-data", data=store),
@@ -192,9 +202,7 @@ def _moves_section(sessions):
             html.Div(id="s-example-detail"),
         ], className="chart-card example-card mb-3"),
         html.Div([
-            html.H3("15 perpindahan dengan kursi × jam terbesar", className="chart-card-title"),
-            html.P(f"Dari {len(moves)} kelas mingguan yang dipindah. Setiap kelas tetap di satu ruang untuk seluruh minggunya.",
-                   className="chart-card-subtitle mb-2"),
+            html.H3("15 perpindahan dengan kursi × jam terbesar", className="chart-card-title mb-2"),
             html.Div(_moves_table(moves), className="table-scroll"),
         ], className="chart-card mb-3"),
     ])

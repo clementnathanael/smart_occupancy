@@ -34,7 +34,7 @@ def layout(data):
     happened = html.Div([
         kpi_row([
             kpi_card("Median utilisasi kursi", f"{num(att['seat_util'].median(), 1)}%", f"{num(len(att), 0)} sesi, 9 ruang"),
-            kpi_card("Sesi terisi kurang dari 30%", f"{num(under30, 0)}%", "hampir separuh sesi"),
+            kpi_card("Sesi terisi kurang dari 30%", f"{num(under30, 0)}%"),
             kpi_card("Kehadiran minggu 1 ke 12", f"{num(week_med.loc[1], 0)}% ke {num(week_med.loc[12], 0)}%", "median per minggu"),
             kpi_card("Energi ROBOD saat ruang kosong", f"{num(energy['porsi_energi_kosong'].min(), 0)} sampai {num(energy['porsi_energi_kosong'].max(), 0)}%",
                      "dari total energi ruang"),
@@ -72,6 +72,5 @@ def layout(data):
         story_card("2. Mengapa terjadi", "Ruang terlalu besar untuk kehadiran yang sebenarnya", why),
         story_card("3. Apa artinya", "Kapasitas bisa dibebaskan lewat realokasi, bukan pembangunan", meaning),
         story_card("4. Apa yang harus dilakukan", "Lima rekomendasi untuk pengelola ruang", todo),
-        note("Rincian uji statistik dan regresi ada di laporan akhir. Hasil skenario B memakai kehadiran puncak yang baru diketahui "
-             "setelah semester selesai, dan ROBOD direkam saat hybrid learning 2021."),
+        note("Skenario B memakai kehadiran puncak yang baru diketahui setelah semester selesai. ROBOD direkam saat hybrid learning 2021."),
     ])

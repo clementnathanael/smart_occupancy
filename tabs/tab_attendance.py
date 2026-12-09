@@ -8,8 +8,6 @@ from dash import html
 from utils.components import num, chart_card, chart_row, kpi_card, kpi_row, empty_fig, empty_state
 from utils.theme import BLUE, BLUE_BAND, ORANGE, ORANGE_BAND, LEGEND_TOP, INK, INK2, style_fig
 
-WEEK13_N = 37  # jumlah sesi minggu ke-13 2017 seperti tertulis di notebook
-
 
 def _v3(att):
     """Tren kehadiran mingguan per tahun + CI 95%; minggu ke-13 2017 ditampilkan terpisah."""
@@ -37,9 +35,9 @@ def _v3(att):
         fig.add_trace(go.Scatter(
             x=[13], y=[w13], mode="markers", showlegend=False,
             marker=dict(size=9, color="white", line=dict(color=BLUE, width=2)),
-            hovertemplate=f"Minggu 13 2017<br>Rata-rata kehadiran: %{{y:.1f}}%<br>n = {WEEK13_N} sesi<extra></extra>",
+            hovertemplate=f"Minggu 13 2017<br>Rata-rata kehadiran: %{{y:.1f}}%<br>n = {len(week13)} sesi<extra></extra>",
         ))
-        fig.add_annotation(x=13, y=w13, text=f"Minggu 13 (n = {WEEK13_N} sesi)<br>tidak dipakai untuk tren",
+        fig.add_annotation(x=13, y=w13, text=f"Minggu 13 (n = {len(week13)} sesi)<br>tidak dipakai untuk tren",
                            showarrow=True, arrowhead=0, ax=-120, ay=-60,
                            font=dict(size=11, color=INK2), arrowcolor=INK2, arrowwidth=1)
     style_fig(fig, margin=dict(t=40))
@@ -104,31 +102,68 @@ def _early_late(att):
     return early, late
 
 
+def _early_late_card(att):
+    """Awal dan akhir dihitung per tahun karena data 2018 berhenti di minggu 6."""
+    parts = []
+    for year, g in att.groupby("year"):
+        early, late = _early_late(g)
+        if early is not None:
+            parts.append(f"{year}: {num(early, 0)}% ke {num(late, 0)}%")
+    basis = "2 minggu pertama dan terakhir"
+    if not parts:
+        return kpi_card("Awal vs akhir periode", "-", "butuh minimal 4 minggu data")
+    return kpi_card("Awal vs akhir periode", parts[0], f"{parts[1]} ({basis})" if len(parts) > 1 else basis)
+
+
+def _trend_direction(d):
+    """Arah tren satu tahun dari korelasi Spearman minggu dan kehadiran per sesi; None jika minggunya kurang dari 4."""
+    if d["week"].nunique() < 4 or d["att_rate"].nunique() < 2:
+        return None
+    rho, p = stats.spearmanr(d["week"], d["att_rate"])
+    if p >= 0.05:
+        return "tidak menunjukkan tren jelas"
+    return "cenderung turun" if rho < 0 else "cenderung naik"
+
+
+def _v3_title(att):
+    """Arah dinilai per tahun karena data 2018 berhenti di minggu 6, sehingga tidak bisa digabung dengan 2017."""
+    d = att.loc[~att["week13_flag"]]
+    years = {int(y): _trend_direction(g) for y, g in d.groupby("year")}
+    known = {y: t for y, t in years.items() if t}
+    if not known:
+        return "Kehadiran per minggu perkuliahan"
+    if len(set(known.values())) > 1:
+        return "Kehadiran " + ", ".join(f"{y} {t}" for y, t in known.items())
+    trend = next(iter(known.values()))
+    if len(known) < len(years):
+        return f"Kehadiran {next(iter(known))} {trend}"
+    first, last = int(d["week"].min()), int(d["week"].max())
+    period = "sepanjang semester" if first == 1 and last == 12 else f"pada minggu {first} sampai {last}"
+    return f"Kehadiran {trend} {period}"
+
+
 def layout(data):
     att = data["att"].copy()
     if att.empty:
         return empty_state()
     f6, rho = _v6(att)
-    early, late = _early_late(att)
     lec = att.groupby("lecture")["att_rate"].median()
     return html.Div([
         kpi_row([
             kpi_card("Median tingkat kehadiran", f"{num(att['att_rate'].median(), 1)}%", f"{num(len(att), 0)} sesi"),
-            kpi_card("Awal vs akhir periode", f"{num(early, 0)}% ke {num(late, 0)}%" if early is not None else "-",
-                     "rata-rata 2 minggu pertama dan terakhir"),
+            _early_late_card(att),
             kpi_card("Spearman enrollment dan kehadiran", f"{num(rho, 2)}" if rho == rho else "-",
                      "negatif berarti kelas besar lebih jarang dihadiri"),
         ]),
         chart_row(
-            (chart_card(_v3(att), "Kehadiran cenderung turun sepanjang semester",
-                        "Rata-rata kehadiran per minggu dengan pita selang kepercayaan 95%.",
-                        tag="V3", note="Minggu ke-13 tahun 2017 ditampilkan terpisah karena hanya berisi sedikit sesi."), 7),
-            (chart_card(f6, "Kelas besar memiliki kehadiran lebih rendah",
-                        "Hubungan enrollment dengan tingkat kehadiran per sesi.", tag="V6"), 5),
+            (chart_card(_v3(att), _v3_title(att),
+                        "Pita: selang kepercayaan 95%.",
+                        tag="V3"), 7),
+            (chart_card(f6, "Kelas besar memiliki kehadiran lebih rendah", tag="V6"), 5),
         ),
         chart_row(
             (chart_card(_v7(att), "Kehadiran berbeda antarfakultas",
-                        "Median tingkat kehadiran per fakultas; hanya fakultas dengan minimal 30 sesi yang ditampilkan.",
+                        "Hanya fakultas dengan minimal 30 sesi.",
                         tag="V7"), 12),
         ),
     ])

@@ -60,7 +60,7 @@ PAGE_META = {
                  "Seberapa besar kapasitas yang dapat dibebaskan jika setiap kelas dipindah ke ruang terkecil yang muat, "
                  "tanpa bentrok jadwal dan tanpa melebihi kapasitas?"),
     "findings": ("Temuan & Rekomendasi",
-                 "Ringkasan hasil analisis dalam empat langkah. Angka dihitung dari seluruh data dan tidak terpengaruh filter."),
+                 "Ringkasan hasil analisis dari seluruh data."),
 }
 
 

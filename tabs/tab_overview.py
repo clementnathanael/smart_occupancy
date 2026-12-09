@@ -74,13 +74,12 @@ def layout(data):
     return html.Div([
         kpi_row([
             kpi_card("Median utilisasi kursi", f"{num(median_util, 1)}%", f"dari {num(len(att), 0)} sesi"),
-            kpi_card("Sesi terisi kurang dari 30%", f"{num(low_share, 1)}%", "porsi dari seluruh sesi terpilih"),
+            kpi_card("Sesi terisi kurang dari 30%", f"{num(low_share, 1)}%"),
             kpi_card("Median tingkat kehadiran", f"{num(attendance, 1)}%", "hadir dibagi enrollment"),
         ]),
         chart_row(
-            (chart_card(_trend(att), "Tren rata-rata tingkat kehadiran",
-                        "Rata-rata kehadiran (% dari enrollment) per minggu perkuliahan."), 7),
+            (chart_card(_trend(att), "Tren rata-rata tingkat kehadiran"), 7),
             (chart_card(_rooms(att), "Median utilisasi kursi per ruang",
-                        "Biru menandai tiga ruang besar (369 kursi ke atas)."), 5),
+                        "Biru: ruang besar (369 kursi ke atas)."), 5),
         ),
     ])

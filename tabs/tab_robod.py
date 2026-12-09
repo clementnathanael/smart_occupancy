@@ -74,7 +74,7 @@ SCOPE_OPTIONS = [
 
 def controls():
     return control_bar([
-        field("Ruang (1 dan 2 lecture room, 3 dan 4 office, 5 library)",
+        field("Ruang",
               multi_toggle("r-room", ROOM_OPTIONS, [o["value"] for o in ROOM_OPTIONS])),
         field("Cakupan waktu", single_toggle("r-scope", SCOPE_OPTIONS, "work")),
     ], "robod-filters")
@@ -98,18 +98,15 @@ def body(robod, rooms, scope):
     return html.Div([
         kpi_row([
             kpi_card("Korelasi dengan jumlah orang", f"Wi-Fi {num(rho_wifi, 2)}, CO₂ {num(rho_co2, 2)}",
-                     f"Spearman, ruang terpilih, {scope_text}"),
-            kpi_card("Porsi waktu ruang kosong", f"{num(empty_time, 1)}%", f"interval 5 menit, {scope_text}"),
+                     "Spearman (ρ)"),
+            kpi_card("Porsi waktu ruang kosong", f"{num(empty_time, 1)}%", scope_text),
             kpi_card("Porsi energi saat kosong", f"{num(empty_share, 1)}%", "lighting, plug load, ceiling fan"),
         ]),
         chart_row(
             (chart_card(_v8(scoped), "Wi-Fi lebih erat dengan jumlah orang dibanding CO₂",
-                        f"Data {scope_text}, dengan sedikit jitter agar titik bertumpuk terlihat. ρ adalah korelasi Spearman.",
                         tag="V8"), 7),
             (chart_card(_v9(scoped), "Ruang tetap memakai listrik saat kosong",
-                        f"Rata-rata daya listrik tingkat ruang saat kosong dan terisi, {scope_text}.",
                         tag="V9"), 5),
         ),
-        note("Daya dihitung dari lighting, plug load, dan ceiling fan. Energi HVAC tidak dijumlahkan karena Room 4 dan Room 5 berbagi sistem AHU. "
-             "ROBOD direkam pada masa hybrid learning 2021, sehingga okupansinya belum tentu mewakili kondisi normal."),
+        note("Energi HVAC tidak dihitung. Data direkam saat hybrid learning 2021, jadi belum tentu mewakili kondisi normal."),
     ])

@@ -10,6 +10,38 @@ from utils.theme import MUTED, BLUE, RED, INK, INK2, SEQ_BLUE, style_fig
 SIZE_ORDER = ["Kecil (35-110)", "Sedang (231-246)", "Besar (369-497)"]
 
 
+def _size_medians(att):
+    """Median utilisasi per ukuran ruang (dibulatkan seperti yang tampil), urut kecil ke besar, hanya yang ada datanya."""
+    med = att.groupby(att["room_size"].astype(str))["seat_util"].median()
+    return med.reindex(SIZE_ORDER).dropna().round()
+
+
+def _size_names(sizes):
+    return " dan ".join(s.split(" ")[0].lower() for s in sizes)
+
+
+def _big_is_lowest(med):
+    """Benar hanya jika ruang besar lebih rendah daripada semua ukuran lain yang tampil."""
+    big = SIZE_ORDER[2]
+    return len(med) > 1 and big in med.index and med[big] < med.drop(big).min()
+
+
+def _v1_title(att):
+    rooms = att.groupby("RoomName")["seat_util"].median().dropna()
+    if rooms.empty:
+        return "Median utilisasi per ruang"
+    low = rooms.idxmin()
+    if len(rooms) == 1:
+        return f"Median utilisasi {low} {num(rooms[low], 0)}%"
+    low_is_big = (att.loc[att["RoomName"] == low, "room_size"].astype(str) == SIZE_ORDER[2]).all()
+    if low_is_big and _big_is_lowest(_size_medians(att)):
+        return "Ruang besar paling jarang terisi"
+    top = rooms.idxmax()
+    if round(rooms[top]) == round(rooms[low]):
+        return f"Semua ruang terisi setara ({num(rooms[low], 0)}%)"
+    return f"{low} paling jarang terisi ({num(rooms[low], 0)}%), {top} paling terisi ({num(rooms[top], 0)}%)"
+
+
 def _v1(att):
     """Median utilisasi per ruang, urut kapasitas, dengan garis median semua sesi."""
     room_order = [r for r in ROOM_ORDER if r in set(att["RoomName"].dropna())]
@@ -42,11 +74,31 @@ def _v1(att):
     return fig
 
 
-def _v2(att):
-    """Heatmap rata-rata utilisasi hari x jam; sel dengan n < 5 dikosongkan."""
+def _slot_means(att):
+    """Rata-rata utilisasi per jam x hari; sel dengan n < 5 dikosongkan."""
     mean = att.pivot_table(index="hour", columns="day", values="seat_util", aggfunc="mean").reindex(columns=DAY_ORDER)
     n = att.pivot_table(index="hour", columns="day", values="seat_util", aggfunc="size").reindex(columns=DAY_ORDER)
-    masked = mean.where(n >= 5).dropna(how="all").dropna(axis=1, how="all")
+    return mean.where(n >= 5).dropna(how="all").dropna(axis=1, how="all")
+
+
+def _v2_title(masked):
+    """Judul heatmap mengikuti sel tertinggi dan terendah pada data yang sedang difilter."""
+    cells = masked.stack().dropna()
+    if cells.empty:
+        return "Utilisasi per hari dan jam mulai"
+
+    def slot(key):
+        hour, day = key
+        return f"{DAY_LABEL[day]} {hour}"
+
+    top, low = cells.idxmax(), cells.idxmin()
+    if round(cells[top]) == round(cells[low]):
+        return f"Rata-rata utilisasi {cells[top]:.0f}% di semua slot" if len(cells) > 1 else f"{slot(top)} terisi {cells[top]:.0f}%"
+    return f"Terpadat {slot(top)} ({cells[top]:.0f}%), tersepi {slot(low)} ({cells[low]:.0f}%)"
+
+
+def _v2(masked):
+    """Heatmap rata-rata utilisasi hari x jam dari _slot_means."""
     if masked.empty:
         return empty_fig("Tidak ada slot dengan minimal 5 sesi untuk filter ini.")
     xlabels = [DAY_LABEL[d] for d in masked.columns]
@@ -109,13 +161,37 @@ def _v4(att):
     return fig
 
 
+def _v4_title(att):
+    """Judul box plot mengikuti urutan median antar ukuran ruang pada data yang sedang difilter."""
+    med = _size_medians(att)
+    if med.empty:
+        return "Keterisian menurut ukuran ruang"
+    if len(med) == 1:
+        return f"Median keterisian ruang {_size_names(med.index)} {num(med.iloc[0], 0)}%"
+    if med.nunique() == 1:
+        return f"Keterisian antar ukuran ruang setara ({num(med.iloc[0], 0)}%)"
+    if len(med) == 3 and med.is_unique and med.is_monotonic_decreasing:
+        return "Semakin besar ruang, semakin rendah keterisiannya"
+    if len(med) == 3 and med.is_unique and med.is_monotonic_increasing:
+        return "Semakin besar ruang, semakin tinggi keterisiannya"
+    top, low = med[med == med.max()], med[med == med.min()]
+    if len(med) == 2:
+        return (f"Ruang {_size_names(top.index)} lebih terisi ({num(med.max(), 0)}%) "
+                f"daripada ruang {_size_names(low.index)} ({num(med.min(), 0)}%)")
+    return (f"Ruang {_size_names(top.index)} paling terisi ({num(med.max(), 0)}%), "
+            f"ruang {_size_names(low.index)} paling rendah ({num(med.min(), 0)}%)")
+
+
 def _v4_insight(att):
-    med = att.groupby(att["room_size"].astype(str))["seat_util"].median()
-    small, big = med.get(SIZE_ORDER[0]), med.get(SIZE_ORDER[2])
-    if small is None or big is None or small != small or big != big:
-        return "Arahkan kursor ke kotak untuk melihat ringkasan tiap ukuran ruang."
-    return (f"Median utilisasi ruang kecil {num(small, 0)}%, sedangkan ruang besar hanya {num(big, 0)}%. "
-            "Kelas di ruang besar jarang memenuhi kapasitasnya, sehingga ruang ini paling berpotensi direalokasi.")
+    """Kesimpulan hanya muncul jika ruang besar memang paling rendah pada data yang sedang difilter."""
+    return "Ruang besar paling berpotensi direalokasi." if _big_is_lowest(_size_medians(att)) else None
+
+
+def _v5_title(att):
+    vals = att["seat_util"].dropna()
+    if vals.empty:
+        return "Distribusi utilisasi kursi"
+    return f"{num((vals < 50).mean() * 100, 0)}% sesi mengisi kurang dari separuh kursi"
 
 
 def _v5(att):
@@ -147,28 +223,27 @@ def layout(data):
     big = sizes.get("Besar (369-497)")
     small = sizes.get("Kecil (35-110)")
     over = int((att["seat_util"] > 100).sum())
+    slots = _slot_means(att)
     return html.Div([
         kpi_row([
             kpi_card("Median utilisasi kursi", f"{num(att['seat_util'].median(), 1)}%", f"{num(len(att), 0)} sesi"),
             kpi_card("Median ruang kecil vs besar",
-                     f"{num(small, 0) if small == small and small is not None else '-'}% vs {num(big, 0) if big == big and big is not None else '-'}%",
-                     "35 sampai 110 kursi dan 369 sampai 497 kursi"),
-            kpi_card("Sesi melebihi kapasitas", f"{over}", "kehadiran di atas jumlah kursi"),
+                     f"{num(small, 0) if small == small and small is not None else '-'}% vs {num(big, 0) if big == big and big is not None else '-'}%"),
+            kpi_card("Sesi melebihi kapasitas", f"{over}"),
         ]),
         chart_row(
-            (chart_card(_v1(att), "Ruang besar paling jarang terisi",
-                        "Median utilisasi kursi per ruang. Median dipakai karena distribusi utilisasi menceng ke kanan.",
+            (chart_card(_v1(att), _v1_title(att),
+                        "Biru: ruang besar (369 kursi ke atas).",
                         tag="V1", wide=True), 7),
-            (chart_card(_v2(att), "Slot 17.00 dan 18.00 paling padat, siang hari cenderung sepi",
-                        "Rata-rata utilisasi kursi (%) per hari dan jam mulai.",
-                        tag="V2", note="Sel dengan kurang dari 5 sesi dikosongkan agar tidak menyesatkan."), 5),
+            (chart_card(_v2(slots), _v2_title(slots),
+                        "Rata-rata utilisasi kursi (%). Sel kosong: kurang dari 5 sesi.",
+                        tag="V2"), 5),
         ),
         chart_row(
-            (chart_card(_v4(att), "Semakin besar ruang, semakin rendah keterisiannya",
-                        "Garis putih adalah median. Kotak berisi separuh sesi yang berada di tengah, jadi makin rendah kotaknya makin banyak kursi kosong.",
+            (chart_card(_v4(att), _v4_title(att),
+                        "Garis putih: median.",
                         tag="V4", note=_v4_insight(att)), 6),
-            (chart_card(_v5(att), "Sebagian besar sesi mengisi kurang dari separuh kursi",
-                        "Distribusi utilisasi kursi seluruh sesi, bin 5 poin persentase.",
+            (chart_card(_v5(att), _v5_title(att),
                         tag="V5"), 6),
         ),
     ])
