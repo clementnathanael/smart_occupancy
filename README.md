@@ -4,7 +4,6 @@ Dashboard interaktif Kelompok 7 KS5104 Analitik dan Visualisasi Data. Dashboard 
 
 **Dashboard:** https://smart-occupancy-dashboard.onrender.com
 
-Layanan Render paket gratis tidur jika lama tidak diakses, jadi pembukaan pertama bisa memakan waktu 2 sampai 3 menit.
 
 ## Anggota Kelompok 7
 
@@ -43,7 +42,7 @@ utils/
   data_loader.py
   components.py            # kpi_card, chart_card, story_card, simple_table
   filters.py               # filter global dan fungsi apply()
-  theme.py                 # palet warna dan gaya grafik
+  theme.py                 # palet warna dan style grafik
 processing/
   process_data.py          # data cleaning
   simulation.py            # simulasi realokasi best-fit decreasing (Tahap 6)
